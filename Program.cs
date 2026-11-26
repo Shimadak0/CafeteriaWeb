@@ -10,10 +10,10 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddBlazorBootstrap();
 
-// Base de datos (SQL Server). En Blazor Server se usa una fábrica de DbContext
+// Base de datos (PostgreSQL). En Blazor Server se usa una fábrica de DbContext
 // para que cada operación tenga su propio contexto.
 builder.Services.AddDbContextFactory<CafeteriaDbContext>(opciones =>
-    opciones.UseSqlServer(builder.Configuration.GetConnectionString("Cafeteria")));
+    opciones.UseNpgsql(builder.Configuration.GetConnectionString("Cafeteria")));
 
 builder.Services.AddScoped<SesionService>();
 builder.Services.AddScoped<ProductoService>();

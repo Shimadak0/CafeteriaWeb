@@ -88,7 +88,9 @@ public class ProductoService(IDbContextFactory<CafeteriaDbContext> fabrica)
     private static async Task ValidarNombreUnicoAsync(CafeteriaDbContext db, string nombre, int? idActual)
     {
         var limpio = nombre.Trim();
-        var existe = await db.Productos.AnyAsync(p => p.Nombre == limpio && p.Id != (idActual ?? 0));
+        var minusculas = limpio.ToLower();
+        // PostgreSQL compara textos distinguiendo mayúsculas; se compara en minúsculas.
+        var existe = await db.Productos.AnyAsync(p => p.Nombre.ToLower() == minusculas && p.Id != (idActual ?? 0));
         if (existe)
             throw new InvalidOperationException($"Ya existe un producto llamado \"{limpio}\".");
     }
