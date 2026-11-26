@@ -1,0 +1,297 @@
+@page "/admin/productos"
+@inject ProductoService Productos
+@inject AlmacenImagenes Imagenes
+@inject SesionService Sesion
+
+@* RF-12 Crear menú · RF-13 Modificar menú · RF-14 Eliminar producto *@
+
+<PageTitle>Menú y productos</PageTitle>
+
+@if (!Sesion.EsPersonal)
+{
+    <SinAcceso Titulo="Acceso restringido"
+               Mensaje="Solo el personal de la cafetería puede administrar el menú." />
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+        <div>
+            <h1 class="h3 mb-1">Menú y productos</h1>
+            <span class="text-secondary">@(lista.Count) productos · @(lista.Count(p => p.Agotado)) agotados</span>
+        </div>
+        <button class="btn btn-cafe" @onclick="Nuevo"><i class="bi bi-plus-lg"></i> Agregar producto</button>
+    </div>
+
+    @if (mensaje is not null)
+    {
+        <div class="alert @(mensajeEsError ? "alert-danger" : "alert-success") alert-dismissible" role="alert">
+            @mensaje
+            <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => mensaje = null"></button>
+        </div>
+    }
+
+    <div class="row g-3">
+        <!-- Tabla de productos -->
+        <div class="col-lg-8">
+            <div class="cafe-card table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Categoría</th>
+                            <th class="text-end">Precio</th>
+                            <th class="text-end">Disponibles</th>
+                            <th>Estado</th>
+                            <th class="text-end">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (cargando)
+                        {
+                            <tr><td colspan="6" class="text-center text-secondary py-4">Cargando…</td></tr>
+                        }
+                        else if (lista.Count == 0)
+                        {
+                            <tr><td colspan="6" class="text-center text-secondary py-4">Aún no hay productos. Agrega el primero.</td></tr>
+                        }
+                        @foreach (var p in lista)
+                        {
+                            <tr class="@(borrador.Id == p.Id ? "table-active" : "")">
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        @if (!string.IsNullOrEmpty(p.ImagenUrl))
+                                        {
+                                            <img src="@p.ImagenUrl" alt="" class="cafe-thumb" />
+                                        }
+                                        else
+                                        {
+                                            <span class="cafe-thumb cafe-thumb-vacio"><i class="bi bi-image"></i></span>
+                                        }
+                                        <strong>@p.Nombre</strong>
+                                    </div>
+                                </td>
+                                <td>@p.Categoria</td>
+                                <td class="text-end fw-semibold">@p.Precio.ToString("C0", Mx)</td>
+                                <td class="text-end">@p.CantidadDisponible</td>
+                                <td>
+                                    @if (!p.Visible)
+                                    {
+                                        <span class="badge text-bg-secondary">Oculto</span>
+                                    }
+                                    else if (p.Agotado)
+                                    {
+                                        <span class="badge text-bg-danger">Agotado</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-success">Disponible</span>
+                                    }
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm btn-outline-primary" aria-label="Editar @p.Nombre" @onclick="() => Editar(p)">
+                                        <i class="bi bi-pencil"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" aria-label="Eliminar @p.Nombre" @onclick="() => porEliminar = p">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Formulario crear / editar -->
+        <div class="col-lg-4">
+            <div class="cafe-card p-3">
+                <h2 class="h5">@(borrador.Id == 0 ? "Nuevo producto" : "Editar producto")</h2>
+
+                <EditForm Model="borrador" OnValidSubmit="GuardarAsync" FormName="producto">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        @if (!string.IsNullOrEmpty(borrador.ImagenUrl))
+                        {
+                            <img src="@borrador.ImagenUrl" alt="Foto del producto" class="cafe-foto-producto mb-2" />
+                        }
+                        <label class="form-label" for="foto">Foto (JPG, PNG o WEBP, máx. 2 MB)</label>
+                        <InputFile id="foto" class="form-control" accept=".jpg,.jpeg,.png,.webp" OnChange="SubirFotoAsync" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="nombre">Nombre del producto</label>
+                        <InputText id="nombre" class="form-control" @bind-Value="borrador.Nombre" placeholder="Ej. Chilaquiles verdes" />
+                        <ValidationMessage For="() => borrador.Nombre" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="categoria">Categoría</label>
+                        <InputSelect id="categoria" class="form-select" @bind-Value="borrador.Categoria">
+                            @foreach (var c in Enum.GetValues<CategoriaProducto>())
+                            {
+                                <option value="@c">@c</option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label" for="precio">Precio (MXN)</label>
+                            <InputNumber id="precio" class="form-control" @bind-Value="borrador.Precio" min="0" step="0.5" />
+                            <ValidationMessage For="() => borrador.Precio" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label" for="cantidad">Disponibles</label>
+                            <InputNumber id="cantidad" class="form-control" @bind-Value="borrador.CantidadDisponible" min="0" />
+                            <ValidationMessage For="() => borrador.CantidadDisponible" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="descripcion">Descripción</label>
+                        <InputTextArea id="descripcion" class="form-control" rows="2" @bind-Value="borrador.Descripcion"
+                                       placeholder="Ingredientes o presentación" />
+                        <ValidationMessage For="() => borrador.Descripcion" />
+                    </div>
+
+                    <div class="form-check mb-2">
+                        <InputCheckbox id="preparacion" class="form-check-input" @bind-Value="borrador.RequierePreparacion" />
+                        <label class="form-check-label" for="preparacion">Requiere preparación en cocina (imprime comanda)</label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <InputCheckbox id="visible" class="form-check-input" @bind-Value="borrador.Visible" />
+                        <label class="form-check-label" for="visible">Visible en el menú</label>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-cafe flex-grow-1" disabled="@guardando">
+                            @(guardando ? "Guardando…" : "Guardar")
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="Nuevo">Limpiar</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirmación de eliminación (RF-14) -->
+    @if (porEliminar is not null)
+    {
+        <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="titulo-eliminar">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title h5" id="titulo-eliminar">¿Eliminar “@porEliminar.Nombre”?</h2>
+                    </div>
+                    <div class="modal-body">
+                        El producto dejará de mostrarse en el menú. Los pedidos anteriores conservarán su registro.
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-outline-secondary" @onclick="() => porEliminar = null">Cancelar</button>
+                        <button class="btn btn-danger" @onclick="EliminarAsync">Eliminar producto</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="modal-backdrop show"></div>
+    }
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Mx = new("es-MX");
+
+    private List<Producto> lista = new();
+    private Producto borrador = NuevoBorrador();
+    private Producto? porEliminar;
+    private bool cargando = true;
+    private bool guardando;
+    private string? mensaje;
+    private bool mensajeEsError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Sesion.EsPersonal) await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        cargando = true;
+        lista = await Productos.ObtenerTodosAsync(incluirOcultos: true);
+        cargando = false;
+    }
+
+    private static Producto NuevoBorrador() => new() { Categoria = CategoriaProducto.Desayunos, Visible = true, RequierePreparacion = true };
+
+    private void Nuevo() => borrador = NuevoBorrador();
+
+    // Se edita una copia para no modificar la tabla hasta guardar.
+    private void Editar(Producto p) => borrador = p.Copiar();
+
+    private async Task SubirFotoAsync(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            borrador.ImagenUrl = await Imagenes.GuardarAsync(e.File, "productos");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            Avisar(ex.Message, error: true);
+        }
+    }
+
+    private async Task GuardarAsync()
+    {
+        guardando = true;
+        try
+        {
+            if (borrador.Id == 0)
+            {
+                var creado = await Productos.CrearAsync(borrador);
+                Avisar($"Se agregó “{creado.Nombre}” al menú.");
+            }
+            else
+            {
+                var actualizado = await Productos.ActualizarAsync(borrador);
+                Avisar($"Se guardaron los cambios de “{actualizado.Nombre}”.");
+            }
+            await CargarAsync();
+            Nuevo();
+        }
+        catch (InvalidOperationException ex)
+        {
+            Avisar(ex.Message, error: true);
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task EliminarAsync()
+    {
+        if (porEliminar is null) return;
+        var nombre = porEliminar.Nombre;
+        try
+        {
+            await Productos.EliminarAsync(porEliminar.Id);
+            if (borrador.Id == porEliminar.Id) Nuevo();
+            Avisar($"Se eliminó “{nombre}” del menú.");
+            await CargarAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            Avisar(ex.Message, error: true);
+        }
+        finally
+        {
+            porEliminar = null;
+        }
+    }
+
+    private void Avisar(string texto, bool error = false)
+    {
+        mensaje = texto;
+        mensajeEsError = error;
+    }
+}

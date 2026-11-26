@@ -27,3 +27,120 @@ h1:focus {
 .darker-border-checkbox.form-check-input {
     border-color: #929292;
 }
+
+/* ---------- Cafetería ITM: colores institucionales ---------- */
+:root {
+    --cafe-navy: #1B396A;
+    --cafe-navy-dark: #142B52;
+    --cafe-amber: #F2B544;
+    --cafe-ground: #F5F6F8;
+    --cafe-line: #E2E5EB;
+}
+
+body {
+    background: var(--cafe-ground);
+    color: #18202E;
+}
+
+.cafe-header {
+    background: var(--cafe-navy);
+    color: #fff;
+}
+
+.cafe-brand {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    color: #fff;
+    text-decoration: none;
+}
+
+    .cafe-brand small {
+        display: block;
+        color: #C9D3E6;
+        font-size: .75rem;
+    }
+
+.cafe-logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--cafe-amber);
+    color: var(--cafe-navy);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+}
+
+.cafe-nav {
+    color: #C9D3E6;
+    text-decoration: none;
+    padding: .5rem .75rem;
+    border-radius: 8px;
+    font-weight: 600;
+}
+
+    .cafe-nav:hover, .cafe-nav.active {
+        color: #fff;
+        background: rgba(255, 255, 255, .12);
+    }
+
+.cafe-card {
+    background: #fff;
+    border: 1px solid var(--cafe-line);
+    border-radius: 16px;
+}
+
+.btn-cafe {
+    background: var(--cafe-navy);
+    border-color: var(--cafe-navy);
+    color: #fff;
+    font-weight: 600;
+}
+
+    .btn-cafe:hover, .btn-cafe:focus {
+        background: var(--cafe-navy-dark);
+        border-color: var(--cafe-navy-dark);
+        color: #fff;
+    }
+
+.cafe-thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.cafe-thumb-vacio {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #FBEBC8;
+    color: #7A6A55;
+}
+
+.cafe-foto-producto {
+    width: 100%;
+    height: 140px;
+    object-fit: cover;
+    border-radius: 12px;
+}
+
+.cafe-avatar {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.cafe-avatar-vacio {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #E3E9F4;
+    color: var(--cafe-navy);
+    font-size: 2rem;
+}

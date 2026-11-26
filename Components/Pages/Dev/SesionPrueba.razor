@@ -1,0 +1,53 @@
+@page "/dev/sesion"
+@using CafeteriaWeb.Data
+@inject IWebHostEnvironment Entorno
+@inject UsuarioService Usuarios
+@inject SesionService Sesion
+@inject NavigationManager Nav
+
+<PageTitle>Usuarios de prueba</PageTitle>
+
+@if (!Entorno.IsDevelopment())
+{
+    <p>Esta página solo existe en el entorno de desarrollo.</p>
+}
+else
+{
+    <div class="cafe-card p-4" style="max-width: 560px">
+        <h1 class="h4">Usuarios de prueba</h1>
+        <p class="text-secondary">
+            Solo para desarrollo, mientras el inicio de sesión (Sprint 3) no está terminado.
+            Contraseña de ambos: <code>@DatosIniciales.ContrasenaDemo</code>
+        </p>
+
+        @if (error is not null)
+        {
+            <div class="alert alert-danger">@error</div>
+        }
+
+        <div class="d-grid gap-2">
+            <button class="btn btn-cafe" @onclick='() => EntrarAsync("CAF001", "admin/productos")'>
+                <i class="bi bi-shop"></i> Entrar como personal de cafetería (CAF001)
+            </button>
+            <button class="btn btn-outline-secondary" @onclick='() => EntrarAsync("24120001", "perfil")'>
+                <i class="bi bi-mortarboard"></i> Entrar como alumno (24120001)
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    private string? error;
+
+    private async Task EntrarAsync(string numeroControl, string destino)
+    {
+        var usuario = await Usuarios.VerificarCredencialesAsync(numeroControl, DatosIniciales.ContrasenaDemo);
+        if (usuario is null)
+        {
+            error = "No se encontró el usuario de prueba. Revisa que la base de datos se haya creado.";
+            return;
+        }
+        Sesion.IniciarSesion(usuario);
+        Nav.NavigateTo(destino);
+    }
+}

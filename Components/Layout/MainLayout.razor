@@ -1,9 +1,54 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject SesionService Sesion
+@inject NavigationManager Nav
 
-@Body
+<header class="cafe-header">
+    <div class="container d-flex align-items-center justify-content-between gap-3 py-2">
+        <a class="cafe-brand" href="/">
+            <span class="cafe-logo"><i class="bi bi-cup-hot"></i></span>
+            <span>
+                <strong>Cafetería ITM</strong>
+                <small>Campus 2</small>
+            </span>
+        </a>
+
+        <nav class="d-flex align-items-center gap-1 flex-wrap">
+            @if (Sesion.EsPersonal)
+            {
+                <NavLink class="cafe-nav" href="admin/productos"><i class="bi bi-list-ul"></i> Menú y productos</NavLink>
+            }
+            @if (Sesion.EstaAutenticado)
+            {
+                <NavLink class="cafe-nav" href="perfil"><i class="bi bi-person"></i> Mi perfil</NavLink>
+                <button type="button" class="cafe-nav btn btn-link" @onclick="CerrarSesion">
+                    <i class="bi bi-box-arrow-right"></i> Cerrar sesión
+                </button>
+            }
+        </nav>
+    </div>
+</header>
+
+<main class="container py-4">
+    @Body
+</main>
 
 <div id="blazor-error-ui">
-    An unhandled error has occurred.
-    <a href="" class="reload">Reload</a>
+    Ocurrió un error inesperado.
+    <a href="" class="reload">Recargar</a>
     <a class="dismiss">🗙</a>
 </div>
+
+@code {
+    protected override void OnInitialized() => Sesion.Cambio += AlCambiarSesion;
+
+    private void AlCambiarSesion() => InvokeAsync(StateHasChanged);
+
+    private void CerrarSesion()
+    {
+        Sesion.CerrarSesion();
+        Nav.NavigateTo("/");
+    }
+
+    public void Dispose() => Sesion.Cambio -= AlCambiarSesion;
+}
