@@ -361,3 +361,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Imágenes subidas desde la app (no se versionan)
+wwwroot/img/productos/*
+!wwwroot/img/productos/.gitkeep
+wwwroot/img/usuarios/*
+!wwwroot/img/usuarios/.gitkeep

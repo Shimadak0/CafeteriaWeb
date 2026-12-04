@@ -1,0 +1,162 @@
+@page "/menu"
+@implements IDisposable
+@inject ProductoService Productos
+@inject CarritoService CarritoActual
+@inject SesionService Sesion
+@inject EventosPedidos Eventos
+
+@* RF-04 Consultar menú · RF-06 Agregar producto al carrito *@
+
+<PageTitle>Menú · Cafetería ITM</PageTitle>
+
+@if (!Sesion.EstaAutenticado)
+{
+    <SinAcceso />
+}
+else
+{
+    <div class="mb-3">
+        <h1 class="h3 mb-1">¿Qué se te antoja hoy?</h1>
+        <p class="text-secondary mb-0">Menú del día · lunes a viernes, 7:00 a 15:00</p>
+    </div>
+
+    <div class="row g-2 align-items-center mb-3">
+        <div class="col-md-5">
+            <div class="input-group">
+                <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                <input type="search" class="form-control" placeholder="Buscar en el menú" aria-label="Buscar producto"
+                       @bind="busqueda" @bind:event="oninput" />
+            </div>
+        </div>
+        <div class="col-md-7">
+            <div class="d-flex gap-2 flex-wrap" role="group" aria-label="Categorías">
+                <button type="button" class="btn btn-sm @(categoria is null ? "btn-cafe" : "btn-outline-secondary") rounded-pill px-3"
+                        @onclick="() => categoria = null">Todos</button>
+                @foreach (var c in Enum.GetValues<CategoriaProducto>())
+                {
+                    var actual = c;
+                    <button type="button" class="btn btn-sm @(categoria == actual ? "btn-cafe" : "btn-outline-secondary") rounded-pill px-3"
+                            @onclick="() => categoria = actual">@actual</button>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (mensaje is not null)
+    {
+        <div class="alert alert-warning alert-dismissible py-2" role="alert">
+            @mensaje
+            <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => mensaje = null"></button>
+        </div>
+    }
+
+    @if (cargando)
+    {
+        <p class="text-secondary">Cargando menú…</p>
+    }
+    else if (!Filtrados.Any())
+    {
+        <div class="cafe-card p-4 text-center text-secondary">No encontramos productos con ese filtro.</div>
+    }
+    else
+    {
+        <div class="row g-3">
+            @foreach (var p in Filtrados)
+            {
+                var producto = p;
+                var enCarrito = CarritoActual.CantidadDe(producto.Id);
+                <div class="col-6 col-md-4 col-lg-3">
+                    <article class="cafe-card cafe-producto h-100 @(producto.Agotado ? "agotado" : "")">
+                        <div class="cafe-producto-foto">
+                            @if (!string.IsNullOrEmpty(producto.ImagenUrl))
+                            {
+                                <img src="@producto.ImagenUrl" alt="@producto.Nombre" />
+                            }
+                            else
+                            {
+                                <i class="bi bi-egg-fried"></i>
+                            }
+                            <span class="cafe-etiqueta">
+                                @(producto.Agotado ? "Agotado" : producto.CantidadDisponible <= 6 ? $"Quedan {producto.CantidadDisponible}" : "Disponible")
+                            </span>
+                        </div>
+                        <div class="p-3 d-flex flex-column gap-1 flex-grow-1">
+                            <h2 class="h6 m-0">@producto.Nombre</h2>
+                            <p class="small text-secondary m-0">@producto.Descripcion</p>
+                            <div class="d-flex align-items-center justify-content-between mt-auto pt-2">
+                                <span class="fw-bold fs-5">@producto.Precio.ToString("C0", Mx)</span>
+                                <button type="button" class="btn cafe-btn-agregar" disabled="@producto.Agotado"
+                                        aria-label="Agregar @producto.Nombre al carrito" @onclick="() => Agregar(producto)">
+                                    <i class="bi bi-plus-lg"></i>
+                                </button>
+                            </div>
+                            @if (enCarrito > 0)
+                            {
+                                <span class="small text-success"><i class="bi bi-cart-check"></i> @enCarrito en tu carrito</span>
+                            }
+                        </div>
+                    </article>
+                </div>
+            }
+        </div>
+    }
+
+    @if (!CarritoActual.EstaVacio)
+    {
+        <a href="carrito" class="cafe-barra-carrito">
+            <span><i class="bi bi-cart3"></i> Ver carrito · @CarritoActual.TotalPiezas productos</span>
+            <strong>@CarritoActual.Total.ToString("C0", Mx)</strong>
+        </a>
+    }
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Mx = new("es-MX");
+
+    private List<Producto> productos = new();
+    private CategoriaProducto? categoria;
+    private string busqueda = string.Empty;
+    private bool cargando = true;
+    private string? mensaje;
+
+    private IEnumerable<Producto> Filtrados => productos
+        .Where(p => categoria is null || p.Categoria == categoria)
+        .Where(p => string.IsNullOrWhiteSpace(busqueda)
+                 || p.Nombre.Contains(busqueda.Trim(), StringComparison.CurrentCultureIgnoreCase)
+                 || (p.Descripcion ?? string.Empty).Contains(busqueda.Trim(), StringComparison.CurrentCultureIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        CarritoActual.Cambio += AlCambiar;
+        // Si otra persona pide, la disponibilidad cambia: se recarga el menú.
+        Eventos.PedidoActualizado += AlCambiarPedidos;
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        productos = await Productos.ObtenerTodosAsync(incluirOcultos: false);
+        cargando = false;
+    }
+
+    private void Agregar(Producto producto)
+    {
+        mensaje = CarritoActual.Agregar(producto)
+            ? null
+            : $"No puedes agregar más \"{producto.Nombre}\": llegaste al límite disponible.";
+    }
+
+    private void AlCambiar() => InvokeAsync(StateHasChanged);
+
+    private void AlCambiarPedidos(int _) => InvokeAsync(async () =>
+    {
+        await CargarAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        CarritoActual.Cambio -= AlCambiar;
+        Eventos.PedidoActualizado -= AlCambiarPedidos;
+    }
+}

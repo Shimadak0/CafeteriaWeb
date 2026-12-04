@@ -1,9 +1,154 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject SesionService Sesion
+@inject CarritoService Carrito
+@inject NotificacionService Notificaciones
+@inject EventosPedidos Eventos
+@inject NavigationManager Nav
 
-@Body
+@if (Sesion.EstaAutenticado)
+{
+    <header class="cafe-header no-imprimir">
+        <div class="container d-flex align-items-center justify-content-between gap-3 py-2 flex-wrap">
+            <a class="cafe-brand" href="@(Sesion.EsPersonal ? "admin/pedidos" : "menu")">
+                <span class="cafe-logo"><i class="bi bi-cup-hot"></i></span>
+                <span>
+                    <strong>Cafetería ITM</strong>
+                    <small>@(Sesion.EsPersonal ? "Panel de la tienda" : "Campus 2")</small>
+                </span>
+            </a>
+
+            <nav class="d-flex align-items-center gap-1 flex-wrap" aria-label="Principal">
+                @if (Sesion.EsPersonal)
+                {
+                    <NavLink class="cafe-nav" href="admin/pedidos"><i class="bi bi-receipt"></i> Pedidos</NavLink>
+                    <NavLink class="cafe-nav" href="admin/productos"><i class="bi bi-list-ul"></i> Menú y productos</NavLink>
+                    <NavLink class="cafe-nav" href="admin/reportes"><i class="bi bi-bar-chart"></i> Reportes</NavLink>
+                }
+                else
+                {
+                    <NavLink class="cafe-nav" href="menu"><i class="bi bi-shop"></i> Menú</NavLink>
+                    <NavLink class="cafe-nav" href="carrito">
+                        <i class="bi bi-cart3"></i> Carrito
+                        @if (Carrito.TotalPiezas > 0)
+                        {
+                            <span class="badge rounded-pill cafe-badge">@Carrito.TotalPiezas</span>
+                        }
+                    </NavLink>
+                    <NavLink class="cafe-nav" href="mis-pedidos">
+                        <i class="bi bi-bell"></i> Mis pedidos
+                        @if (noLeidas > 0)
+                        {
+                            <span class="badge rounded-pill cafe-badge" aria-label="@noLeidas avisos sin leer">@noLeidas</span>
+                        }
+                    </NavLink>
+                }
+                <NavLink class="cafe-nav" href="perfil"><i class="bi bi-person"></i> Perfil</NavLink>
+                <button type="button" class="cafe-nav btn btn-link" @onclick="CerrarSesion">
+                    <i class="bi bi-box-arrow-right"></i> Salir
+                </button>
+            </nav>
+        </div>
+    </header>
+}
+
+@if (aviso is not null)
+{
+    <div class="cafe-toast no-imprimir" role="status">
+        <i class="bi bi-bell-fill"></i>
+        <div class="flex-grow-1">
+            <strong>@aviso.Titulo</strong>
+            @if (!string.IsNullOrEmpty(aviso.Mensaje))
+            {
+                <div class="small">@aviso.Mensaje</div>
+            }
+        </div>
+        <button type="button" class="btn-close btn-close-white" aria-label="Cerrar aviso" @onclick="() => aviso = null"></button>
+    </div>
+}
+
+<main class="container py-4">
+    @if (cargado)
+    {
+        @Body
+    }
+</main>
 
 <div id="blazor-error-ui">
-    An unhandled error has occurred.
-    <a href="" class="reload">Reload</a>
+    Ocurrió un error inesperado.
+    <a href="" class="reload">Recargar</a>
     <a class="dismiss">🗙</a>
 </div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+
+    private bool cargado;
+    private int noLeidas;
+    private Notificacion? aviso;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (EstadoAutenticacion is not null)
+        {
+            var estado = await EstadoAutenticacion;
+            if (estado.User.Identity?.IsAuthenticated == true)
+                await Sesion.CargarAsync(estado.User);
+        }
+
+        Sesion.Cambio += AlCambiar;
+        Carrito.Cambio += AlCambiar;
+        Eventos.NotificacionNueva += AlRecibirNotificacion;
+        Eventos.AvisosLeidos += AlLeerAvisos;
+        await ActualizarContadorAsync();
+        cargado = true;
+    }
+
+    private async Task ActualizarContadorAsync()
+    {
+        noLeidas = Sesion.EstaAutenticado && !Sesion.EsPersonal
+            ? await Notificaciones.ContarNoLeidasAsync(Sesion.UsuarioActual!.Id)
+            : 0;
+    }
+
+    private void AlCambiar() => InvokeAsync(StateHasChanged);
+
+    // RF-11: aviso en tiempo real cuando la cafetería cambia el estado del pedido.
+    private void AlRecibirNotificacion(int usuarioId)
+    {
+        if (Sesion.UsuarioActual?.Id != usuarioId) return;
+        _ = InvokeAsync(async () =>
+        {
+            var recientes = await Notificaciones.ObtenerRecientesAsync(usuarioId, 1);
+            aviso = recientes.FirstOrDefault();
+            await ActualizarContadorAsync();
+            StateHasChanged();
+        });
+    }
+
+    private void AlLeerAvisos(int usuarioId)
+    {
+        if (Sesion.UsuarioActual?.Id != usuarioId) return;
+        _ = InvokeAsync(async () =>
+        {
+            aviso = null;
+            await ActualizarContadorAsync();
+            StateHasChanged();
+        });
+    }
+
+    private void CerrarSesion()
+    {
+        Carrito.Vaciar();
+        Sesion.Limpiar();
+        Nav.NavigateTo("/cuenta/salir", forceLoad: true);
+    }
+
+    public void Dispose()
+    {
+        Sesion.Cambio -= AlCambiar;
+        Carrito.Cambio -= AlCambiar;
+        Eventos.NotificacionNueva -= AlRecibirNotificacion;
+        Eventos.AvisosLeidos -= AlLeerAvisos;
+    }
+}

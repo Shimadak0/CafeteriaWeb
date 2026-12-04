@@ -1,0 +1,185 @@
+@page "/admin/pedidos"
+@implements IDisposable
+@inject PedidoService Pedidos
+@inject SesionService Sesion
+@inject EventosPedidos Eventos
+
+@* RF-16 Consultar pedidos pendientes · entrega validando el folio *@
+
+<PageTitle>Pedidos pendientes · Cafetería ITM</PageTitle>
+
+@if (!Sesion.EsPersonal)
+{
+    <SinAcceso Titulo="Acceso restringido" Mensaje="Solo el personal de la cafetería puede ver los pedidos." />
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+        <div>
+            <h1 class="h3 mb-1">Pedidos pendientes</h1>
+            <span class="small text-secondary"><span class="cafe-punto-vivo"></span> En vivo · se actualiza automáticamente</span>
+        </div>
+
+        <form class="d-flex gap-2 align-items-end" @onsubmit="EntregarAsync" @onsubmit:preventDefault>
+            <div>
+                <label class="form-label small fw-semibold mb-1" for="folio">Validar folio para entrega</label>
+                <input id="folio" class="form-control" placeholder="CAF-0000" @bind="folio" autocomplete="off" />
+            </div>
+            <button type="submit" class="btn btn-cafe" disabled="@ocupado">Validar y entregar</button>
+        </form>
+    </div>
+
+    @if (mensaje is not null)
+    {
+        <div class="alert @(mensajeEsError ? "alert-danger" : "alert-success") alert-dismissible" role="alert">
+            @mensaje
+            <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => mensaje = null"></button>
+        </div>
+    }
+
+    <div class="row g-3">
+        @foreach (var columna in Columnas)
+        {
+            var delEstado = pedidos.Where(p => p.Estado == columna.Estado).ToList();
+            <div class="col-lg-4">
+                <section class="cafe-columna h-100">
+                    <div class="d-flex justify-content-between align-items-center px-1 mb-2">
+                        <h2 class="h6 m-0"><span class="cafe-punto" style="background:@columna.Color"></span> @columna.Titulo</h2>
+                        <span class="fw-bold text-secondary">@delEstado.Count</span>
+                    </div>
+
+                    @if (delEstado.Count == 0)
+                    {
+                        <div class="text-center text-secondary small py-4">Sin pedidos</div>
+                    }
+
+                    @foreach (var p in delEstado)
+                    {
+                        var pedido = p;
+                        <article class="cafe-card p-3 mb-2">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div>
+                                    <div class="fw-bold fs-5">@pedido.Folio</div>
+                                    <div class="small text-secondary">
+                                        @ZonaHoraria.Formatear(pedido.CreadoEn, "HH:mm") · @(pedido.Usuario?.Nombre ?? "Usuario")
+                                    </div>
+                                </div>
+                                @if (pedido.RequiereCocina)
+                                {
+                                    <a class="btn btn-sm btn-outline-secondary" href="admin/comanda/@pedido.Id" target="_blank"
+                                       aria-label="Imprimir comanda de @pedido.Folio"><i class="bi bi-printer"></i></a>
+                                }
+                            </div>
+                            <ul class="small my-2 ps-3">
+                                @foreach (var d in pedido.Detalles)
+                                {
+                                    <li>@d.Cantidad @d.NombreProducto</li>
+                                }
+                            </ul>
+                            @if (!string.IsNullOrEmpty(pedido.Notas))
+                            {
+                                <div class="small cafe-nota mb-2">Nota: @pedido.Notas</div>
+                            }
+                            <div class="d-flex justify-content-between align-items-center">
+                                <strong>@pedido.Total.ToString("C0", Mx)</strong>
+                                @if (pedido.Estado == EstadoPedido.Listo)
+                                {
+                                    <span class="small text-secondary">Esperando folio</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-sm @(pedido.Estado == EstadoPedido.Pendiente ? "btn-cafe" : "btn-warning")"
+                                            disabled="@ocupado" @onclick="() => AvanzarAsync(pedido)">
+                                        @(pedido.Estado == EstadoPedido.Pendiente ? "Iniciar preparación" : "Marcar como listo")
+                                    </button>
+                                }
+                            </div>
+                        </article>
+                    }
+                </section>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Mx = new("es-MX");
+
+    private static readonly (EstadoPedido Estado, string Titulo, string Color)[] Columnas =
+    {
+        (EstadoPedido.Pendiente, "Pendientes", "#8A93A1"),
+        (EstadoPedido.EnPreparacion, "En preparación", "#D99A1E"),
+        (EstadoPedido.Listo, "Listos para recoger", "#1E7A4C")
+    };
+
+    private List<Pedido> pedidos = new();
+    private string? folio;
+    private bool ocupado;
+    private string? mensaje;
+    private bool mensajeEsError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Sesion.EsPersonal) return;
+        Eventos.PedidoActualizado += AlActualizar;
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync() => pedidos = await Pedidos.ObtenerActivosAsync();
+
+    // Llegan pedidos nuevos o cancelaciones: el tablero se refresca solo.
+    private void AlActualizar(int pedidoId) => _ = InvokeAsync(async () =>
+    {
+        await CargarAsync();
+        StateHasChanged();
+    });
+
+    private async Task AvanzarAsync(Pedido pedido)
+    {
+        ocupado = true;
+        try
+        {
+            await Pedidos.AvanzarAsync(pedido.Id);
+            Avisar(pedido.Estado == EstadoPedido.Pendiente
+                ? $"{pedido.Folio} pasó a preparación. Se avisó al usuario."
+                : $"{pedido.Folio} está listo para recoger. Se avisó al usuario.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Avisar(ex.Message, error: true);
+        }
+        finally
+        {
+            await CargarAsync();
+            ocupado = false;
+        }
+    }
+
+    private async Task EntregarAsync()
+    {
+        ocupado = true;
+        try
+        {
+            var entregado = await Pedidos.EntregarPorFolioAsync(folio ?? string.Empty);
+            Avisar($"Pedido {entregado.Folio} entregado. Cobra {entregado.Total.ToString("C2", Mx)}.");
+            folio = null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Avisar(ex.Message, error: true);
+        }
+        finally
+        {
+            await CargarAsync();
+            ocupado = false;
+        }
+    }
+
+    private void Avisar(string texto, bool error = false)
+    {
+        mensaje = texto;
+        mensajeEsError = error;
+    }
+
+    public void Dispose() => Eventos.PedidoActualizado -= AlActualizar;
+}

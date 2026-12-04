@@ -1,0 +1,198 @@
+@page "/pedido/{Id:int}"
+@implements IDisposable
+@inject PedidoService Pedidos
+@inject SesionService Sesion
+@inject EventosPedidos Eventos
+
+@* RF-07 Folio del pedido · RF-09 Cancelar pedido *@
+
+<PageTitle>Pedido · Cafetería ITM</PageTitle>
+
+@if (!Sesion.EstaAutenticado)
+{
+    <SinAcceso />
+}
+else if (cargando)
+{
+    <p class="text-secondary">Cargando pedido…</p>
+}
+else if (pedido is null || (pedido.UsuarioId != Sesion.UsuarioActual!.Id && !Sesion.EsPersonal))
+{
+    <div class="cafe-card p-4">No encontramos este pedido. <a href="mis-pedidos">Ver mis pedidos</a></div>
+}
+else
+{
+    <div class="row g-3" style="max-width: 980px">
+        <div class="col-md-6">
+            <section class="cafe-card p-4 text-center mb-3">
+                <div class="text-secondary small fw-semibold">Tu folio de recolección</div>
+                <div class="cafe-folio @(pedido.Estado == EstadoPedido.Cancelado ? "text-secondary text-decoration-line-through" : "")">@pedido.Folio</div>
+                <div class="text-secondary small">
+                    @(pedido.Estado == EstadoPedido.Cancelado
+                        ? "Este folio ya no es válido"
+                        : "Muéstralo en el mostrador para recoger y pagar tu pedido")
+                </div>
+            </section>
+
+            @if (error is not null)
+            {
+                <div class="alert alert-danger" role="alert">@error</div>
+            }
+
+            <section class="cafe-card p-4" aria-label="Estado del pedido">
+                @if (pedido.Estado == EstadoPedido.Cancelado)
+                {
+                    <div class="d-flex gap-2 align-items-center text-danger fw-bold">
+                        <i class="bi bi-x-circle-fill"></i> Pedido cancelado
+                    </div>
+                    <div class="small text-secondary">@ZonaHoraria.Formatear(pedido.CanceladoEn ?? pedido.CreadoEn)</div>
+                }
+                else
+                {
+                    <ol class="cafe-pasos list-unstyled m-0">
+                        @foreach (var paso in Pasos)
+                        {
+                            var completo = (int)pedido.Estado >= (int)paso.Estado;
+                            <li class="@(completo ? "completo" : "")">
+                                <span class="cafe-paso-punto"><i class="bi bi-check"></i></span>
+                                <div>
+                                    <div class="fw-semibold">@Pedido.NombreEstado(paso.Estado)</div>
+                                    <div class="small text-secondary">@paso.Nota</div>
+                                </div>
+                            </li>
+                        }
+                    </ol>
+                }
+            </section>
+        </div>
+
+        <div class="col-md-6">
+            <section class="cafe-card p-4 mb-3">
+                <h2 class="h6">Resumen</h2>
+                @foreach (var d in pedido.Detalles)
+                {
+                    <div class="d-flex justify-content-between small py-1">
+                        <span>@d.Cantidad × @d.NombreProducto</span>
+                        <span>@d.Subtotal.ToString("C0", Mx)</span>
+                    </div>
+                }
+                @if (!string.IsNullOrEmpty(pedido.Notas))
+                {
+                    <div class="small text-secondary border-top mt-2 pt-2">Indicaciones: @pedido.Notas</div>
+                }
+                <div class="d-flex justify-content-between fw-bold border-top mt-2 pt-2">
+                    <span>Total a pagar en mostrador</span>
+                    <span>@pedido.Total.ToString("C2", Mx)</span>
+                </div>
+                <div class="small text-secondary mt-1">
+                    Pedido el @ZonaHoraria.Formatear(pedido.CreadoEn)@(pedido.RequiereCocina ? " · comanda enviada a cocina" : "")
+                </div>
+            </section>
+
+            <div class="d-grid gap-2">
+                <a href="mis-pedidos" class="btn btn-cafe">Ver mis pedidos</a>
+                @if (pedido.Estado == EstadoPedido.Pendiente && pedido.UsuarioId == Sesion.UsuarioActual!.Id)
+                {
+                    <button type="button" class="btn btn-outline-danger" @onclick="() => confirmando = true">Cancelar pedido</button>
+                    <span class="small text-secondary text-center">Puedes cancelar mientras el pedido siga pendiente.</span>
+                }
+                @if (pedido.Estado == EstadoPedido.Cancelado || pedido.Estado == EstadoPedido.Entregado)
+                {
+                    <a href="menu" class="btn btn-outline-secondary">Volver al menú</a>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (confirmando)
+    {
+        <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="titulo-cancelar">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title h5" id="titulo-cancelar">¿Cancelar el pedido @pedido.Folio?</h2>
+                    </div>
+                    <div class="modal-body">
+                        Los productos se liberarán y la comanda se retirará de cocina. Esta acción no se puede deshacer.
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-outline-secondary" @onclick="() => confirmando = false">Conservar pedido</button>
+                        <button class="btn btn-danger" disabled="@cancelando" @onclick="CancelarAsync">Sí, cancelar pedido</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="modal-backdrop show"></div>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private static readonly System.Globalization.CultureInfo Mx = new("es-MX");
+
+    private static readonly (EstadoPedido Estado, string Nota)[] Pasos =
+    {
+        (EstadoPedido.Pendiente, "Recibido · la cafetería lo atenderá en orden"),
+        (EstadoPedido.EnPreparacion, "Te avisaremos cuando empiece"),
+        (EstadoPedido.Listo, "Recibirás una notificación"),
+        (EstadoPedido.Entregado, "Presenta tu folio en el mostrador")
+    };
+
+    private Pedido? pedido;
+    private bool cargando = true;
+    private bool confirmando;
+    private bool cancelando;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Eventos.PedidoActualizado += AlActualizarPedido;
+        await CargarAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (pedido is not null && pedido.Id != Id) await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        pedido = await Pedidos.ObtenerAsync(Id);
+        cargando = false;
+    }
+
+    // Seguimiento en tiempo real: el estado cambia sin recargar la página.
+    private void AlActualizarPedido(int pedidoId)
+    {
+        if (pedidoId != Id) return;
+        _ = InvokeAsync(async () =>
+        {
+            await CargarAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task CancelarAsync()
+    {
+        cancelando = true;
+        error = null;
+        try
+        {
+            await Pedidos.CancelarAsync(Id, Sesion.UsuarioActual!.Id);
+            await CargarAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = ex.Message;
+            await CargarAsync();
+        }
+        finally
+        {
+            cancelando = false;
+            confirmando = false;
+        }
+    }
+
+    public void Dispose() => Eventos.PedidoActualizado -= AlActualizarPedido;
+}

@@ -1,0 +1,142 @@
+@page "/mis-pedidos"
+@implements IDisposable
+@inject PedidoService Pedidos
+@inject NotificacionService Notificaciones
+@inject SesionService Sesion
+@inject EventosPedidos Eventos
+
+@* RF-10 Revisar historial · RF-11 Recibir notificaciones *@
+
+<PageTitle>Mis pedidos · Cafetería ITM</PageTitle>
+
+@if (!Sesion.EstaAutenticado)
+{
+    <SinAcceso />
+}
+else
+{
+    <h1 class="h3 mb-3">Mis pedidos</h1>
+
+    @foreach (var n in avisosNuevos)
+    {
+        <div class="alert alert-success d-flex gap-2 align-items-start" role="status">
+            <i class="bi bi-bell-fill"></i>
+            <div>
+                <strong>@n.Titulo</strong>
+                <div class="small">@n.Mensaje · @ZonaHoraria.Formatear(n.CreadoEn, "HH:mm")</div>
+            </div>
+        </div>
+    }
+
+    <div class="btn-group mb-3" role="tablist">
+        <button type="button" role="tab" class="btn @(verActivos ? "btn-cafe" : "btn-outline-secondary")" @onclick="() => verActivos = true">
+            Activos (@pedidos.Count(p => p.EstaActivo))
+        </button>
+        <button type="button" role="tab" class="btn @(!verActivos ? "btn-cafe" : "btn-outline-secondary")" @onclick="() => verActivos = false">
+            Anteriores
+        </button>
+    </div>
+
+    @if (cargando)
+    {
+        <p class="text-secondary">Cargando…</p>
+    }
+    else if (!Visibles.Any())
+    {
+        <div class="cafe-card p-4 text-center text-secondary">
+            @(verActivos ? "No tienes pedidos activos." : "Aún no tienes pedidos anteriores.")
+            <div class="mt-2"><a href="menu" class="btn btn-cafe btn-sm">Ir al menú</a></div>
+        </div>
+    }
+    else
+    {
+        <div class="row g-3">
+            @foreach (var p in Visibles)
+            {
+                <div class="col-md-6 col-lg-4">
+                    <a href="pedido/@p.Id" class="cafe-card cafe-pedido d-block p-3 text-reset text-decoration-none h-100">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <div class="fw-bold fs-5">@p.Folio</div>
+                                <div class="small text-secondary">@ZonaHoraria.Formatear(p.CreadoEn)</div>
+                            </div>
+                            <span class="badge @ClaseEstado(p.Estado)">@Pedido.NombreEstado(p.Estado)</span>
+                        </div>
+                        <div class="small mb-2">@(string.Join(" · ", p.Detalles.Select(d => $"{d.Cantidad} {d.NombreProducto}")))</div>
+                        <div class="d-flex justify-content-between border-top pt-2">
+                            <span class="small text-secondary">@(p.Estado == EstadoPedido.Entregado ? "Total pagado" : "Total")</span>
+                            <strong>@p.Total.ToString("C2", Mx)</strong>
+                        </div>
+                    </a>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Mx = new("es-MX");
+
+    private List<Pedido> pedidos = new();
+    private List<Notificacion> avisos = new();
+    private List<Notificacion> avisosNuevos = new();
+    private bool verActivos = true;
+    private bool cargando = true;
+
+    private IEnumerable<Pedido> Visibles => pedidos.Where(p => p.EstaActivo == verActivos);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Eventos.PedidoActualizado += AlActualizar;
+        Eventos.NotificacionNueva += AlNotificar;
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        if (!Sesion.EstaAutenticado) return;
+        var usuarioId = Sesion.UsuarioActual!.Id;
+        pedidos = await Pedidos.ObtenerDeUsuarioAsync(usuarioId);
+        avisos = await Notificaciones.ObtenerRecientesAsync(usuarioId, 5);
+        avisosNuevos = avisos.Where(a => !a.Leida).Select(a => new Notificacion { Id = a.Id, Titulo = a.Titulo, Mensaje = a.Mensaje, CreadoEn = a.CreadoEn }).ToList();
+        cargando = false;
+    }
+
+    // Al ver esta pantalla, los avisos se dan por leídos (se siguen mostrando esta vez).
+    // Se hace después de renderizar para que el prerenderizado no los marque antes de tiempo.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Sesion.EstaAutenticado || !avisos.Any(a => !a.Leida)) return;
+        var usuarioId = Sesion.UsuarioActual!.Id;
+        await Notificaciones.MarcarTodasLeidasAsync(usuarioId);
+        foreach (var aviso in avisos) aviso.Leida = true;
+        Eventos.PublicarAvisosLeidos(usuarioId);
+    }
+
+    private void AlActualizar(int pedidoId)
+    {
+        if (pedidos.Any(p => p.Id == pedidoId))
+            _ = InvokeAsync(async () => { await CargarAsync(); StateHasChanged(); });
+    }
+
+    private void AlNotificar(int usuarioId)
+    {
+        if (usuarioId == Sesion.UsuarioActual?.Id)
+            _ = InvokeAsync(async () => { await CargarAsync(); StateHasChanged(); });
+    }
+
+    private static string ClaseEstado(EstadoPedido estado) => estado switch
+    {
+        EstadoPedido.Pendiente => "text-bg-light border",
+        EstadoPedido.EnPreparacion => "text-bg-warning",
+        EstadoPedido.Listo => "text-bg-success",
+        EstadoPedido.Entregado => "text-bg-primary",
+        _ => "text-bg-danger"
+    };
+
+    public void Dispose()
+    {
+        Eventos.PedidoActualizado -= AlActualizar;
+        Eventos.NotificacionNueva -= AlNotificar;
+    }
+}

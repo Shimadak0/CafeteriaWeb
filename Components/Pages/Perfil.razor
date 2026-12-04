@@ -1,0 +1,222 @@
+@page "/perfil"
+@using System.ComponentModel.DataAnnotations
+@using CafeteriaWeb.Validation
+@inject UsuarioService Usuarios
+@inject AlmacenImagenes Imagenes
+@inject SesionService Sesion
+
+@* RF-03 Consultar perfil: editar nombre, foto y contraseña. *@
+
+<PageTitle>Mi perfil</PageTitle>
+
+@if (!Sesion.EstaAutenticado)
+{
+    <SinAcceso />
+}
+else
+{
+    <h1 class="h3 mb-3">Mi perfil</h1>
+
+    @if (mensaje is not null)
+    {
+        <div class="alert @(mensajeEsError ? "alert-danger" : "alert-success") alert-dismissible" role="alert">
+            @mensaje
+            <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => mensaje = null"></button>
+        </div>
+    }
+
+    <div class="row g-3" style="max-width: 980px">
+        <!-- Datos personales -->
+        <div class="col-md-6">
+            <div class="cafe-card p-3 h-100">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    @if (!string.IsNullOrEmpty(datos.FotoUrl))
+                    {
+                        <img src="@datos.FotoUrl" alt="Foto de perfil" class="cafe-avatar" />
+                    }
+                    else
+                    {
+                        <span class="cafe-avatar cafe-avatar-vacio"><i class="bi bi-person"></i></span>
+                    }
+                    <div>
+                        <div class="fw-bold">@(Sesion.UsuarioActual!.Nombre)</div>
+                        <div class="text-secondary small">No. de control @Sesion.UsuarioActual.NumeroControl</div>
+                        <span class="badge text-bg-light border">@Sesion.UsuarioActual.Rol</span>
+                    </div>
+                </div>
+
+                <EditForm Model="datos" OnValidSubmit="GuardarPerfilAsync" FormName="perfil">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label class="form-label" for="foto">Cambiar foto (JPG, PNG o WEBP, máx. 2 MB)</label>
+                        <InputFile id="foto" class="form-control" accept=".jpg,.jpeg,.png,.webp" OnChange="SubirFotoAsync" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="nombre">Nombre</label>
+                        <InputText id="nombre" class="form-control" @bind-Value="datos.Nombre" />
+                        <ValidationMessage For="() => datos.Nombre" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="control">Número de control</label>
+                        <input id="control" class="form-control" value="@Sesion.UsuarioActual.NumeroControl" readonly />
+                    </div>
+
+                    <div class="form-check form-switch mb-3">
+                        <InputCheckbox id="avisos" class="form-check-input" role="switch" @bind-Value="datos.RecibirNotificaciones" />
+                        <label class="form-check-label" for="avisos">Avisarme cuando mi pedido se prepare y cuando esté listo</label>
+                    </div>
+
+                    <button type="submit" class="btn btn-cafe w-100" disabled="@guardando">Guardar cambios</button>
+                </EditForm>
+            </div>
+        </div>
+
+        <!-- Cambio de contraseña -->
+        <div class="col-md-6">
+            <div class="cafe-card p-3 h-100">
+                <h2 class="h5">Cambiar contraseña</h2>
+                <EditForm Model="cambio" OnValidSubmit="CambiarContrasenaAsync" FormName="contrasena">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label class="form-label" for="actual">Contraseña actual</label>
+                        <InputText id="actual" type="password" class="form-control" @bind-Value="cambio.Actual" autocomplete="current-password" />
+                        <ValidationMessage For="() => cambio.Actual" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="nueva">Nueva contraseña</label>
+                        <input id="nueva" type="password" class="form-control" @bind="cambio.Nueva" @bind:event="oninput" autocomplete="new-password" />
+                        <ValidationMessage For="() => cambio.Nueva" />
+                    </div>
+
+                    <ul class="list-unstyled small mb-3">
+                        @foreach (var (regla, cumple) in Reglas(cambio.Nueva))
+                        {
+                            <li class="@(cumple ? "text-success" : "text-secondary")">
+                                <i class="bi @(cumple ? "bi-check-circle-fill" : "bi-circle")"></i> @regla
+                            </li>
+                        }
+                    </ul>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="confirmar">Confirmar nueva contraseña</label>
+                        <InputText id="confirmar" type="password" class="form-control" @bind-Value="cambio.Confirmar" autocomplete="new-password" />
+                        <ValidationMessage For="() => cambio.Confirmar" />
+                    </div>
+
+                    <button type="submit" class="btn btn-outline-primary w-100" disabled="@guardando">Cambiar contraseña</button>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private DatosPerfil datos = new();
+    private CambioContrasena cambio = new();
+    private bool guardando;
+    private string? mensaje;
+    private bool mensajeEsError;
+
+    protected override void OnInitialized()
+    {
+        var u = Sesion.UsuarioActual;
+        if (u is not null)
+            datos = new DatosPerfil { Nombre = u.Nombre, FotoUrl = u.FotoUrl, RecibirNotificaciones = u.RecibirNotificaciones };
+    }
+
+    private async Task SubirFotoAsync(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            datos.FotoUrl = await Imagenes.GuardarAsync(e.File, "usuarios");
+            Avisar("Foto cargada. Presiona “Guardar cambios” para conservarla.");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            Avisar(ex.Message, error: true);
+        }
+    }
+
+    private async Task GuardarPerfilAsync()
+    {
+        guardando = true;
+        try
+        {
+            var actualizado = await Usuarios.ActualizarPerfilAsync(Sesion.UsuarioActual!.Id, datos.Nombre, datos.FotoUrl, datos.RecibirNotificaciones);
+            Sesion.Actualizar(actualizado);
+            Avisar("Tu perfil se actualizó.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Avisar(ex.Message, error: true);
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task CambiarContrasenaAsync()
+    {
+        guardando = true;
+        try
+        {
+            await Usuarios.CambiarContrasenaAsync(Sesion.UsuarioActual!.Id, cambio.Actual, cambio.Nueva);
+            cambio = new CambioContrasena();
+            Avisar("Tu contraseña se cambió correctamente.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Avisar(ex.Message, error: true);
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private static IEnumerable<(string Regla, bool Cumple)> Reglas(string? texto)
+    {
+        texto ??= string.Empty;
+        yield return ($"Al menos {ContrasenaSeguraAttribute.LongitudMinima} caracteres", texto.Length >= ContrasenaSeguraAttribute.LongitudMinima);
+        yield return ("Una letra minúscula", texto.Any(char.IsLower));
+        yield return ("Una letra mayúscula", texto.Any(char.IsUpper));
+        yield return ("Un número", texto.Any(char.IsDigit));
+        yield return ("Un símbolo (ej. ! # $ %)", texto.Any(c => !char.IsLetterOrDigit(c)));
+    }
+
+    private void Avisar(string texto, bool error = false)
+    {
+        mensaje = texto;
+        mensajeEsError = error;
+    }
+
+    private sealed class DatosPerfil
+    {
+        [Required(ErrorMessage = "El nombre es obligatorio.")]
+        [StringLength(100, ErrorMessage = "El nombre no puede pasar de 100 caracteres.")]
+        public string Nombre { get; set; } = string.Empty;
+
+        public string? FotoUrl { get; set; }
+
+        public bool RecibirNotificaciones { get; set; } = true;
+    }
+
+    private sealed class CambioContrasena
+    {
+        [Required(ErrorMessage = "Escribe tu contraseña actual.")]
+        public string Actual { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Escribe la nueva contraseña.")]
+        [ContrasenaSegura]
+        public string Nueva { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Confirma la nueva contraseña.")]
+        [Compare(nameof(Nueva), ErrorMessage = "Las contraseñas no coinciden.")]
+        public string Confirmar { get; set; } = string.Empty;
+    }
+}

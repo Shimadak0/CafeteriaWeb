@@ -1,0 +1,120 @@
+@page "/login"
+@using System.ComponentModel.DataAnnotations
+@using CafeteriaWeb.Data
+@inject UsuarioService Usuarios
+@inject TokensInicioSesion Tokens
+@inject SesionService Sesion
+@inject NavigationManager Nav
+@inject IWebHostEnvironment Entorno
+@inject ILogger<Login> Log
+
+@* RF-01 Inicio de sesión con número de control y contraseña. *@
+
+<PageTitle>Iniciar sesión · Cafetería ITM</PageTitle>
+
+<div class="cafe-acceso">
+    <div class="cafe-acceso-hero">
+        <span class="cafe-logo cafe-logo-grande"><i class="bi bi-cup-hot"></i></span>
+        <h1>Cafetería ITM</h1>
+        <p>Campus 2 · Pide en línea y recoge con tu folio</p>
+    </div>
+
+    <div class="cafe-card cafe-acceso-form p-4">
+        <h2 class="h4 mb-3">Iniciar sesión</h2>
+
+        @if (expirado)
+        {
+            <div class="alert alert-warning">El enlace de acceso expiró. Vuelve a iniciar sesión.</div>
+        }
+        @if (error is not null)
+        {
+            <div class="alert alert-danger" role="alert">@error</div>
+        }
+
+        <EditForm Model="datos" OnValidSubmit="EntrarAsync" FormName="login">
+            <DataAnnotationsValidator />
+            <div class="mb-3">
+                <label class="form-label" for="ctrl">Número de control</label>
+                <InputText id="ctrl" class="form-control form-control-lg" @bind-Value="datos.NumeroControl"
+                           placeholder="Ej. 24120001" autocomplete="username" />
+                <ValidationMessage For="() => datos.NumeroControl" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="pw">Contraseña</label>
+                <div class="input-group">
+                    <InputText id="pw" type="@(mostrar ? "text" : "password")" class="form-control form-control-lg"
+                               @bind-Value="datos.Contrasena" autocomplete="current-password" />
+                    <button type="button" class="btn btn-outline-secondary" aria-label="Mostrar u ocultar contraseña"
+                            @onclick="() => mostrar = !mostrar">
+                        <i class="bi @(mostrar ? "bi-eye-slash" : "bi-eye")"></i>
+                    </button>
+                </div>
+                <ValidationMessage For="() => datos.Contrasena" />
+            </div>
+            <button type="submit" class="btn btn-cafe btn-lg w-100" disabled="@enviando">
+                @(enviando ? "Entrando…" : "Iniciar sesión")
+            </button>
+        </EditForm>
+
+        <p class="text-center text-secondary mt-3 mb-0">
+            ¿Aún no tienes cuenta? <a href="registro" class="fw-semibold">Regístrate</a>
+        </p>
+
+        @if (Entorno.IsDevelopment())
+        {
+            <div class="alert alert-light border small mt-3 mb-0">
+                <strong>Usuarios de prueba (solo en desarrollo):</strong><br />
+                Alumno: 24120001 · Personal de cafetería: CAF001<br />
+                Contraseña de ambos: <code>@DatosIniciales.ContrasenaDemo</code>
+            </div>
+        }
+    </div>
+
+    <p class="text-center text-secondary small mt-3">
+        Solo alumnos, docentes y personal administrativo del ITM con credenciales válidas.
+    </p>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "expirado")] private int? Expirado { get; set; }
+
+    private readonly DatosAcceso datos = new();
+    private bool mostrar;
+    private bool enviando;
+    private bool expirado;
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        expirado = Expirado == 1;
+        if (Sesion.EstaAutenticado)
+            Nav.NavigateTo(Sesion.EsPersonal ? "admin/pedidos" : "menu", replace: true);
+    }
+
+    private async Task EntrarAsync()
+    {
+        enviando = true;
+        error = null;
+        var usuario = await Usuarios.VerificarCredencialesAsync(datos.NumeroControl, datos.Contrasena);
+        if (usuario is null)
+        {
+            Log.LogWarning("Intento de inicio de sesión fallido para {NumeroControl}", datos.NumeroControl);
+            error = "Número de control o contraseña incorrectos.";
+            enviando = false;
+            return;
+        }
+
+        var token = Tokens.Crear(usuario.Id);
+        Nav.NavigateTo($"/cuenta/entrar?token={token}", forceLoad: true);
+    }
+
+    private sealed class DatosAcceso
+    {
+        [Required(ErrorMessage = "Escribe tu número de control.")]
+        [StringLength(20)]
+        public string NumeroControl { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Escribe tu contraseña.")]
+        public string Contrasena { get; set; } = string.Empty;
+    }
+}

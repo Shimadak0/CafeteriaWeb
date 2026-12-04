@@ -1,7 +1,16 @@
 ﻿@page "/"
+@inject SesionService Sesion
+@inject NavigationManager Nav
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Cafetería ITM</PageTitle>
 
-<h1>Hello, world!</h1>
+<p class="text-secondary">Cargando…</p>
 
-Welcome to your new app.
+@code {
+    // La pantalla principal depende del tipo de cuenta (diagrama de navegación).
+    protected override void OnInitialized()
+    {
+        var destino = !Sesion.EstaAutenticado ? "login" : Sesion.EsPersonal ? "admin/pedidos" : "menu";
+        Nav.NavigateTo(destino, replace: true);
+    }
+}
