@@ -5,9 +5,23 @@ using CafeteriaWeb.Models;
 using CafeteriaWeb.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// En Railway (u otro hosting con contenedores) el puerto llega en la variable PORT.
+var puerto = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrEmpty(puerto))
+    builder.WebHost.UseUrls($"http://0.0.0.0:{puerto}");
+
+// El hosting pone un proxy con HTTPS delante de la app; así la app sabe que la petición original era HTTPS.
+builder.Services.Configure<ForwardedHeadersOptions>(opciones =>
+{
+    opciones.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    opciones.KnownNetworks.Clear();
+    opciones.KnownProxies.Clear();
+});
 
 // QuestPDF (reporte de ventas en PDF): licencia gratuita para proyectos escolares y equipos pequeños.
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
@@ -52,6 +66,8 @@ builder.Services.AddScoped<ReporteService>();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
@@ -61,7 +77,7 @@ if (!app.Environment.IsDevelopment())
 }
 
 // Aplica las migraciones pendientes; en desarrollo también carga datos de prueba.
-await DatosIniciales.InicializarAsync(app.Services, cargarDatosDePrueba: app.Environment.IsDevelopment());
+await DatosIniciales.InicializarAsync(app.Services, cargarDatosDePrueba: app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Cafeteria:DatosDePrueba"));
 
 app.UseHttpsRedirection();
 
