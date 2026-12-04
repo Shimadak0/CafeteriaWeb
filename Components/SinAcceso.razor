@@ -1,14 +1,9 @@
-@inject IWebHostEnvironment Entorno
-
 @* Mensaje que muestran las páginas protegidas cuando no hay sesión o el rol no alcanza. *@
 <div class="cafe-card text-center p-5">
     <i class="bi bi-lock fs-1 text-secondary"></i>
     <h2 class="h4 mt-3">@Titulo</h2>
     <p class="text-secondary mb-3">@Mensaje</p>
-    @if (Entorno.IsDevelopment())
-    {
-        <a class="btn btn-cafe" href="dev/sesion">Entrar con un usuario de prueba</a>
-    }
+    <a class="btn btn-cafe" href="login">Iniciar sesión</a>
 </div>
 
 @code {

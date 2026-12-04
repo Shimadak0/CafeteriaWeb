@@ -1,0 +1,60 @@
+@page "/admin/comanda/{Id:int}"
+@inject PedidoService Pedidos
+@inject SesionService Sesion
+@inject IJSRuntime JS
+
+@* RF-07: comanda para cocina de los pedidos que requieren preparación. *@
+
+<PageTitle>Comanda</PageTitle>
+
+@if (!Sesion.EsPersonal)
+{
+    <SinAcceso Titulo="Acceso restringido" Mensaje="Solo el personal de la cafetería puede imprimir comandas." />
+}
+else if (pedido is null)
+{
+    <p class="text-secondary">@(cargando ? "Cargando…" : "No existe ese pedido.")</p>
+}
+else
+{
+    <div class="cafe-comanda">
+        <div class="text-center border-bottom pb-2 mb-2">
+            <div class="small">CAFETERÍA ITM · COMANDA</div>
+            <div class="cafe-comanda-folio">@pedido.Folio</div>
+            <div class="small">@ZonaHoraria.Formatear(pedido.CreadoEn)</div>
+            <div class="small">@(pedido.Usuario?.Nombre)</div>
+        </div>
+        <table class="w-100">
+            @foreach (var d in pedido.Detalles)
+            {
+                <tr>
+                    <td class="fw-bold pe-2">@d.Cantidad ×</td>
+                    <td>@d.NombreProducto</td>
+                </tr>
+            }
+        </table>
+        @if (!string.IsNullOrEmpty(pedido.Notas))
+        {
+            <div class="border-top mt-2 pt-2"><strong>Nota:</strong> @pedido.Notas</div>
+        }
+    </div>
+
+    <div class="text-center mt-3 no-imprimir">
+        <button type="button" class="btn btn-cafe" @onclick="ImprimirAsync"><i class="bi bi-printer"></i> Imprimir</button>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Pedido? pedido;
+    private bool cargando = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Sesion.EsPersonal) pedido = await Pedidos.ObtenerAsync(Id);
+        cargando = false;
+    }
+
+    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("print");
+}

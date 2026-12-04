@@ -1,0 +1,154 @@
+@page "/registro"
+@using System.ComponentModel.DataAnnotations
+@using CafeteriaWeb.Validation
+@inject UsuarioService Usuarios
+@inject TokensInicioSesion Tokens
+@inject NavigationManager Nav
+@inject ILogger<Registro> Log
+
+@* RF-02 Registro de usuario: número de control único y contraseña segura. *@
+
+<PageTitle>Crear cuenta · Cafetería ITM</PageTitle>
+
+<div class="cafe-acceso">
+    <div class="cafe-card cafe-acceso-form p-4">
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <a href="login" class="btn btn-sm btn-outline-secondary" aria-label="Volver"><i class="bi bi-chevron-left"></i></a>
+            <h1 class="h4 m-0">Crear cuenta</h1>
+        </div>
+
+        @if (error is not null)
+        {
+            <div class="alert alert-danger" role="alert">@error</div>
+        }
+
+        <EditForm Model="datos" OnValidSubmit="RegistrarAsync" FormName="registro">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label class="form-label" for="nom">Nombre completo</label>
+                <InputText id="nom" class="form-control" @bind-Value="datos.Nombre" placeholder="Nombre y apellidos" autocomplete="name" />
+                <ValidationMessage For="() => datos.Nombre" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="ctrl">Número de control</label>
+                <InputText id="ctrl" class="form-control" @bind-Value="datos.NumeroControl" placeholder="Ej. 24120001" autocomplete="username" />
+                <div class="form-text">Debe ser único; será tu usuario para iniciar sesión.</div>
+                <ValidationMessage For="() => datos.NumeroControl" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="tipo">Tipo de usuario</label>
+                <InputSelect id="tipo" class="form-select" @bind-Value="datos.Rol">
+                    <option value="@RolUsuario.Alumno">Alumno</option>
+                    <option value="@RolUsuario.Profesor">Profesor</option>
+                    <option value="@RolUsuario.Administrativo">Personal administrativo</option>
+                </InputSelect>
+            </div>
+
+            <div class="mb-2">
+                <label class="form-label" for="pw">Contraseña</label>
+                <input id="pw" type="password" class="form-control" @bind="datos.Contrasena" @bind:event="oninput" autocomplete="new-password" />
+                <ValidationMessage For="() => datos.Contrasena" />
+            </div>
+
+            <div class="cafe-reglas mb-3">
+                <span class="fw-semibold small">Tu contraseña debe incluir:</span>
+                <ul class="list-unstyled small mb-0 mt-1">
+                    @foreach (var (regla, cumple) in Reglas(datos.Contrasena))
+                    {
+                        <li class="@(cumple ? "text-success" : "text-secondary")">
+                            <i class="bi @(cumple ? "bi-check-circle-fill" : "bi-circle")"></i> @regla
+                        </li>
+                    }
+                </ul>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="pw2">Confirmar contraseña</label>
+                <InputText id="pw2" type="password" class="form-control" @bind-Value="datos.Confirmar" autocomplete="new-password" />
+                <ValidationMessage For="() => datos.Confirmar" />
+            </div>
+
+            <div class="form-check mb-3">
+                <InputCheckbox id="aviso" class="form-check-input" @bind-Value="datos.AceptaAviso" />
+                <label class="form-check-label small" for="aviso">
+                    Acepto el aviso de privacidad: mis datos se usan solo para fines operativos de la cafetería.
+                </label>
+                <ValidationMessage For="() => datos.AceptaAviso" />
+            </div>
+
+            <button type="submit" class="btn btn-cafe w-100" disabled="@enviando">
+                @(enviando ? "Creando cuenta…" : "Crear cuenta")
+            </button>
+        </EditForm>
+
+        <p class="text-center text-secondary mt-3 mb-0">
+            ¿Ya tienes cuenta? <a href="login" class="fw-semibold">Inicia sesión</a>
+        </p>
+    </div>
+</div>
+
+@code {
+    private readonly DatosRegistro datos = new();
+    private bool enviando;
+    private string? error;
+
+    private async Task RegistrarAsync()
+    {
+        enviando = true;
+        error = null;
+        try
+        {
+            var usuario = await Usuarios.CrearAsync(new Usuario
+            {
+                NumeroControl = datos.NumeroControl,
+                Nombre = datos.Nombre,
+                Rol = datos.Rol
+            }, datos.Contrasena);
+
+            Log.LogInformation("Usuario registrado: {NumeroControl} ({Rol})", usuario.NumeroControl, usuario.Rol);
+            Nav.NavigateTo($"/cuenta/entrar?token={Tokens.Crear(usuario.Id)}", forceLoad: true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = ex.Message;
+            enviando = false;
+        }
+    }
+
+    private static IEnumerable<(string Regla, bool Cumple)> Reglas(string? texto)
+    {
+        texto ??= string.Empty;
+        yield return ($"Al menos {ContrasenaSeguraAttribute.LongitudMinima} caracteres", texto.Length >= ContrasenaSeguraAttribute.LongitudMinima);
+        yield return ("Una letra minúscula", texto.Any(char.IsLower));
+        yield return ("Una letra mayúscula", texto.Any(char.IsUpper));
+        yield return ("Un número", texto.Any(char.IsDigit));
+        yield return ("Un símbolo (ej. ! # $ %)", texto.Any(c => !char.IsLetterOrDigit(c)));
+    }
+
+    private sealed class DatosRegistro
+    {
+        [Required(ErrorMessage = "Escribe tu nombre.")]
+        [StringLength(100, ErrorMessage = "El nombre no puede pasar de 100 caracteres.")]
+        public string Nombre { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Escribe tu número de control.")]
+        [RegularExpression(@"^[A-Za-z0-9]{5,20}$", ErrorMessage = "El número de control solo lleva letras y números (5 a 20).")]
+        public string NumeroControl { get; set; } = string.Empty;
+
+        public RolUsuario Rol { get; set; } = RolUsuario.Alumno;
+
+        [Required(ErrorMessage = "Escribe una contraseña.")]
+        [ContrasenaSegura]
+        public string Contrasena { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Confirma tu contraseña.")]
+        [Compare(nameof(Contrasena), ErrorMessage = "Las contraseñas no coinciden.")]
+        public string Confirmar { get; set; } = string.Empty;
+
+        [Range(typeof(bool), "true", "true", ErrorMessage = "Debes aceptar el aviso de privacidad.")]
+        public bool AceptaAviso { get; set; }
+    }
+}

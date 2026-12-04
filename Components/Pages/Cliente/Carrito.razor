@@ -1,0 +1,149 @@
+@page "/carrito"
+@implements IDisposable
+@inject CarritoService CarritoActual
+@inject PedidoService Pedidos
+@inject SesionService Sesion
+@inject NavigationManager Nav
+
+@* RF-05 Sección del carrito · RF-08 Modificar pedido antes de pagar · RF-07 Realizar pedido *@
+
+<PageTitle>Carrito · Cafetería ITM</PageTitle>
+
+@if (!Sesion.EstaAutenticado)
+{
+    <SinAcceso />
+}
+else
+{
+    <div class="d-flex align-items-baseline justify-content-between mb-3">
+        <h1 class="h3 m-0">Tu carrito</h1>
+        <a href="menu" class="fw-semibold">+ Agregar más</a>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    @if (CarritoActual.EstaVacio)
+    {
+        <div class="cafe-card p-5 text-center">
+            <i class="bi bi-cart fs-1 text-secondary"></i>
+            <p class="fw-semibold mt-2 mb-1">Tu carrito está vacío</p>
+            <p class="text-secondary">Agrega productos desde el menú.</p>
+            <a href="menu" class="btn btn-cafe">Ir al menú</a>
+        </div>
+    }
+    else
+    {
+        <div class="row g-3">
+            <div class="col-lg-7">
+                <ul class="list-unstyled cafe-card mb-3">
+                    @foreach (var e in CarritoActual.Elementos.ToList())
+                    {
+                        var elemento = e;
+                        <li class="d-flex gap-3 align-items-center p-3 border-bottom">
+                            @if (!string.IsNullOrEmpty(elemento.ImagenUrl))
+                            {
+                                <img src="@elemento.ImagenUrl" alt="" class="cafe-thumb" />
+                            }
+                            else
+                            {
+                                <span class="cafe-thumb cafe-thumb-vacio"><i class="bi bi-image"></i></span>
+                            }
+                            <div class="flex-grow-1">
+                                <div class="fw-bold">@elemento.Nombre</div>
+                                <div class="small text-secondary">@elemento.Precio.ToString("C0", Mx) c/u</div>
+                                <div class="fw-semibold">@elemento.Subtotal.ToString("C0", Mx)</div>
+                            </div>
+                            <div class="d-flex flex-column align-items-end gap-1">
+                                <div class="btn-group" role="group" aria-label="Cantidad de @elemento.Nombre">
+                                    <button type="button" class="btn btn-outline-secondary" aria-label="Quitar uno"
+                                            @onclick="() => CarritoActual.CambiarCantidad(elemento.ProductoId, elemento.Cantidad - 1)">
+                                        <i class="bi bi-dash"></i>
+                                    </button>
+                                    <span class="btn btn-outline-secondary disabled fw-bold">@elemento.Cantidad</span>
+                                    <button type="button" class="btn btn-outline-secondary" aria-label="Agregar uno"
+                                            disabled="@(elemento.Cantidad >= elemento.Maximo)"
+                                            @onclick="() => CarritoActual.CambiarCantidad(elemento.ProductoId, elemento.Cantidad + 1)">
+                                        <i class="bi bi-plus"></i>
+                                    </button>
+                                </div>
+                                <button type="button" class="btn btn-link btn-sm text-danger p-0"
+                                        @onclick="() => CarritoActual.Quitar(elemento.ProductoId)">
+                                    <i class="bi bi-trash"></i> Eliminar
+                                </button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+
+                <label class="form-label" for="notas">Indicaciones para cocina (opcional)</label>
+                <textarea id="notas" class="form-control" rows="2" maxlength="200" placeholder="Ej. sin cebolla, salsa aparte"
+                          @bind="CarritoActual.Notas"></textarea>
+            </div>
+
+            <div class="col-lg-5">
+                <div class="cafe-card p-3">
+                    <h2 class="h6">Forma de pago</h2>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" id="mostrador" checked disabled />
+                        <label class="form-check-label" for="mostrador">Pagar en mostrador al recoger</label>
+                    </div>
+                    <div class="form-check text-secondary mb-3">
+                        <input class="form-check-input" type="radio" id="tarjeta" disabled />
+                        <label class="form-check-label" for="tarjeta">Tarjeta o transferencia (próximamente)</label>
+                    </div>
+
+                    <div class="d-flex justify-content-between text-secondary">
+                        <span>Subtotal (@CarritoActual.TotalPiezas productos)</span>
+                        <span>@CarritoActual.Total.ToString("C2", Mx)</span>
+                    </div>
+                    <div class="d-flex justify-content-between fs-5 fw-bold mb-3">
+                        <span>Total</span>
+                        <span>@CarritoActual.Total.ToString("C2", Mx)</span>
+                    </div>
+                    <button type="button" class="btn btn-cafe btn-lg w-100" disabled="@enviando" @onclick="ConfirmarAsync">
+                        @(enviando ? "Enviando pedido…" : "Confirmar pedido")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Mx = new("es-MX");
+
+    private bool enviando;
+    private string? error;
+
+    protected override void OnInitialized() => CarritoActual.Cambio += AlCambiar;
+
+    private void AlCambiar() => InvokeAsync(StateHasChanged);
+
+    private async Task ConfirmarAsync()
+    {
+        enviando = true;
+        error = null;
+        try
+        {
+            var solicitados = CarritoActual.Elementos
+                .Select(e => new ProductoSolicitado(e.ProductoId, e.Cantidad))
+                .ToList();
+            var pedido = await Pedidos.CrearAsync(Sesion.UsuarioActual!.Id, solicitados, CarritoActual.Notas);
+            CarritoActual.Vaciar();
+            Nav.NavigateTo($"pedido/{pedido.Id}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            enviando = false;
+        }
+    }
+
+    public void Dispose() => CarritoActual.Cambio -= AlCambiar;
+}

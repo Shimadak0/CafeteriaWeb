@@ -1,0 +1,174 @@
+@page "/admin/reportes"
+@inject ReporteService ServicioReportes
+@inject SesionService Sesion
+@inject IJSRuntime JS
+
+@* RF-15 Generar reporte de ventas por periodo *@
+
+<PageTitle>Reporte de ventas · Cafetería ITM</PageTitle>
+
+@if (!Sesion.EsPersonal)
+{
+    <SinAcceso Titulo="Acceso restringido" Mensaje="Solo el personal de la cafetería puede consultar los reportes." />
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+        <div>
+            <h1 class="h3 mb-1">Reporte de ventas</h1>
+            @if (reporte is not null)
+            {
+                <span class="text-secondary">
+                    @reporte.Desde.ToString("dd/MM/yyyy", Mx) al @reporte.Hasta.ToString("dd/MM/yyyy", Mx) · cuenta los pedidos entregados
+                </span>
+            }
+        </div>
+        <button type="button" class="btn btn-outline-secondary" disabled="@(reporte is null || generando)" @onclick="DescargarPdfAsync">
+            <i class="bi bi-download"></i> Descargar PDF
+        </button>
+    </div>
+
+    <div class="cafe-card p-3 mb-3 d-flex flex-wrap gap-3 align-items-end">
+        <div class="btn-group" role="group" aria-label="Periodo">
+            <button type="button" class="btn @(periodo == "hoy" ? "btn-cafe" : "btn-outline-secondary")" @onclick='() => ElegirAsync("hoy")'>Hoy</button>
+            <button type="button" class="btn @(periodo == "semana" ? "btn-cafe" : "btn-outline-secondary")" @onclick='() => ElegirAsync("semana")'>Semana</button>
+            <button type="button" class="btn @(periodo == "mes" ? "btn-cafe" : "btn-outline-secondary")" @onclick='() => ElegirAsync("mes")'>Mes</button>
+        </div>
+        <div>
+            <label class="form-label small fw-semibold mb-1" for="desde">Desde</label>
+            <input id="desde" type="date" class="form-control" @bind="desde" />
+        </div>
+        <div>
+            <label class="form-label small fw-semibold mb-1" for="hasta">Hasta</label>
+            <input id="hasta" type="date" class="form-control" @bind="hasta" />
+        </div>
+        <button type="button" class="btn btn-cafe" disabled="@generando" @onclick="GenerarPersonalizadoAsync">Generar reporte</button>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-danger">@error</div>
+    }
+
+    @if (reporte is not null)
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-6 col-lg-3"><div class="cafe-card p-3"><div class="small text-secondary">Ventas totales</div><div class="cafe-kpi">@reporte.VentasTotales.ToString("C0", Mx)</div></div></div>
+            <div class="col-6 col-lg-3"><div class="cafe-card p-3"><div class="small text-secondary">Pedidos entregados</div><div class="cafe-kpi">@reporte.PedidosEntregados</div></div></div>
+            <div class="col-6 col-lg-3"><div class="cafe-card p-3"><div class="small text-secondary">Ticket promedio</div><div class="cafe-kpi">@reporte.TicketPromedio.ToString("C0", Mx)</div></div></div>
+            <div class="col-6 col-lg-3"><div class="cafe-card p-3"><div class="small text-secondary">Pedidos cancelados</div><div class="cafe-kpi">@reporte.PedidosCancelados</div></div></div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-lg-7">
+                <section class="cafe-card p-3 h-100">
+                    <h2 class="h6">Ventas por día</h2>
+                    @{
+                        var maximo = reporte.PorDia.Count == 0 ? 0m : reporte.PorDia.Max(d => d.Total);
+                        var dias = reporte.PorDia.Count > 31 ? reporte.PorDia.TakeLast(31).ToList() : reporte.PorDia;
+                    }
+                    @if (reporte.PorDia.Count > 31)
+                    {
+                        <p class="small text-secondary">La gráfica muestra los últimos 31 días del periodo; el PDF incluye todos.</p>
+                    }
+                    <div class="cafe-grafica" role="img" aria-label="Gráfica de ventas por día">
+                        @foreach (var dia in dias)
+                        {
+                            var alto = maximo == 0 ? 0 : (int)Math.Round(dia.Total / maximo * 100);
+                            <div class="cafe-grafica-col" title="@dia.Dia.ToString("dd/MM", Mx): @dia.Total.ToString("C0", Mx) (@dia.Pedidos pedidos)">
+                                <span class="cafe-grafica-valor">@(dia.Total > 0 ? dia.Total.ToString("C0", Mx) : "")</span>
+                                <div class="cafe-grafica-barra" style="height:@(alto)%"></div>
+                                <span class="cafe-grafica-etiqueta">@dia.Dia.ToString(dias.Count > 7 ? "dd" : "ddd dd", Mx)</span>
+                            </div>
+                        }
+                    </div>
+                </section>
+            </div>
+            <div class="col-lg-5">
+                <section class="cafe-card p-3 h-100">
+                    <h2 class="h6">Productos más vendidos</h2>
+                    @if (reporte.MasVendidos.Count == 0)
+                    {
+                        <p class="text-secondary small">No hubo ventas en este periodo.</p>
+                    }
+                    @{
+                        var maxUnidades = reporte.MasVendidos.Count == 0 ? 1 : reporte.MasVendidos.Max(p => p.Unidades);
+                    }
+                    @foreach (var p in reporte.MasVendidos)
+                    {
+                        <div class="mb-2">
+                            <div class="d-flex justify-content-between small">
+                                <span class="fw-semibold">@p.Nombre</span>
+                                <span>@p.Unidades uds · @p.Importe.ToString("C0", Mx)</span>
+                            </div>
+                            <div class="progress" style="height: 8px">
+                                <div class="progress-bar cafe-progreso" style="width:@(p.Unidades * 100 / maxUnidades)%"></div>
+                            </div>
+                        </div>
+                    }
+                </section>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Mx = new("es-MX");
+
+    private DateOnly desde;
+    private DateOnly hasta;
+    private string periodo = "semana";
+    private ReporteVentas? reporte;
+    private bool generando;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Sesion.EsPersonal) await ElegirAsync("semana");
+    }
+
+    private async Task ElegirAsync(string opcion)
+    {
+        periodo = opcion;
+        hasta = ZonaHoraria.Hoy();
+        desde = opcion switch
+        {
+            "hoy" => hasta,
+            "mes" => new DateOnly(hasta.Year, hasta.Month, 1),
+            _ => hasta.AddDays(-6)
+        };
+        await GenerarAsync();
+    }
+
+    private async Task GenerarPersonalizadoAsync()
+    {
+        periodo = string.Empty;
+        await GenerarAsync();
+    }
+
+    private async Task GenerarAsync()
+    {
+        generando = true;
+        error = null;
+        try
+        {
+            reporte = await ServicioReportes.GenerarAsync(desde, hasta);
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            generando = false;
+        }
+    }
+
+    private async Task DescargarPdfAsync()
+    {
+        if (reporte is null) return;
+        var pdf = ReportePdf.Generar(reporte);
+        var nombre = $"reporte-ventas-{reporte.Desde:yyyyMMdd}-{reporte.Hasta:yyyyMMdd}.pdf";
+        await JS.InvokeVoidAsync("cafeteria.descargarArchivo", nombre, Convert.ToBase64String(pdf), "application/pdf");
+    }
+}
