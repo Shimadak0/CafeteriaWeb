@@ -1,6 +1,21 @@
-﻿<Router AppAssembly="typeof(Program).Assembly">
+<Router AppAssembly="typeof(Program).Assembly">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+        @* RNF de seguridad: las páginas marcadas con [Authorize] solo se muestran a quien tiene permiso. *@
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized>
+                @if (context.User.Identity?.IsAuthenticated == true)
+                {
+                    <SinAcceso Titulo="Acceso restringido" Mensaje="Esta sección es solo para el personal de la cafetería." />
+                }
+                else
+                {
+                    <SinAcceso />
+                }
+            </NotAuthorized>
+            <Authorizing>
+                <p class="text-secondary">Verificando tu sesión…</p>
+            </Authorizing>
+        </AuthorizeRouteView>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>

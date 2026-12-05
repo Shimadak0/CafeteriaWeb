@@ -28,7 +28,13 @@ QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents(opciones =>
+    {
+        // RNF de fiabilidad: si la conexión se corta, el servidor guarda la sesión de Blazor
+        // (incluido el carrito) al menos 3 minutos para que el usuario se reconecte sin perder nada.
+        opciones.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(3);
+        opciones.DisconnectedCircuitMaxRetained = 200;
+    });
 builder.Services.AddBlazorBootstrap();
 
 // Base de datos (PostgreSQL). En Blazor Server se usa una fábrica de DbContext
@@ -63,6 +69,10 @@ builder.Services.AddScoped<UsuarioService>();
 builder.Services.AddScoped<PedidoService>();
 builder.Services.AddScoped<NotificacionService>();
 builder.Services.AddScoped<ReporteService>();
+builder.Services.AddSingleton<ProteccionAcceso>();
+builder.Services.AddSingleton<BitacoraService>();
+builder.Services.AddSingleton<ReportesGuardadosService>();
+builder.Services.AddHostedService<GeneradorReportesAutomaticos>();
 
 var app = builder.Build();
 
@@ -81,6 +91,18 @@ await DatosIniciales.InicializarAsync(app.Services, cargarDatosDePrueba: app.Env
 
 app.UseHttpsRedirection();
 
+// RNF de seguridad: cabeceras que evitan que la página se incruste en otros sitios
+// y que el navegador adivine tipos de archivo.
+app.Use(async (contexto, siguiente) =>
+{
+    var cabeceras = contexto.Response.Headers;
+    cabeceras["X-Content-Type-Options"] = "nosniff";
+    cabeceras["X-Frame-Options"] = "DENY";
+    cabeceras["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    cabeceras["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    await siguiente();
+});
+
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -88,7 +110,7 @@ app.UseAntiforgery();
 
 // Canjea el token de un solo uso creado por /login o /registro y escribe la cookie de sesión.
 app.MapGet("/cuenta/entrar", async (string? token, TokensInicioSesion tokens, UsuarioService usuarios,
-    HttpContext http, ILogger<Program> log) =>
+    HttpContext http, BitacoraService bitacora) =>
 {
     var usuarioId = tokens.Consumir(token);
     if (usuarioId is null) return Results.LocalRedirect("/login?expirado=1");
@@ -105,17 +127,36 @@ app.MapGet("/cuenta/entrar", async (string? token, TokensInicioSesion tokens, Us
     }, CookieAuthenticationDefaults.AuthenticationScheme);
 
     await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identidad));
-    log.LogInformation("Inicio de sesión: {NumeroControl} ({Rol})", usuario.NumeroControl, usuario.Rol);
+    await bitacora.RegistrarAsync(TipoEvento.InicioSesion, usuario.Id, usuario.NumeroControl,
+        $"Rol: {usuario.Rol}", http.Connection.RemoteIpAddress?.ToString());
 
     return Results.LocalRedirect(usuario.EsPersonal ? "/admin/pedidos" : "/menu");
 });
 
-app.MapGet("/cuenta/salir", async (HttpContext http, ILogger<Program> log) =>
+app.MapGet("/cuenta/salir", async (string? motivo, HttpContext http, BitacoraService bitacora) =>
 {
     var numero = http.User.FindFirst("numero_control")?.Value;
+    int.TryParse(http.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var usuarioId);
     await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    if (numero is not null) log.LogInformation("Cierre de sesión: {NumeroControl}", numero);
-    return Results.LocalRedirect("/login");
+
+    var porInactividad = motivo == "inactividad";
+    if (numero is not null)
+        await bitacora.RegistrarAsync(porInactividad ? TipoEvento.CierrePorInactividad : TipoEvento.CierreSesion,
+            usuarioId, numero, ip: http.Connection.RemoteIpAddress?.ToString());
+    return Results.LocalRedirect(porInactividad ? "/login?inactividad=1" : "/login");
+});
+
+// Mientras el usuario está activo en la página, el navegador llama aquí cada pocos minutos para
+// renovar la cookie (expiración deslizante de 20 min). Si deja de haber actividad, la sesión vence.
+app.MapGet("/cuenta/renovar", () => Results.NoContent()).RequireAuthorization();
+
+// RNF de disponibilidad: el hosting consulta esta ruta para saber si la app y la base de datos responden.
+app.MapGet("/salud", async (IDbContextFactory<CafeteriaDbContext> fabrica, CancellationToken ct) =>
+{
+    await using var db = await fabrica.CreateDbContextAsync(ct);
+    return await db.Database.CanConnectAsync(ct)
+        ? Results.Ok(new { estado = "ok", hora = DateTime.UtcNow })
+        : Results.Problem("Sin conexión con la base de datos", statusCode: 503);
 });
 
 app.MapRazorComponents<App>()

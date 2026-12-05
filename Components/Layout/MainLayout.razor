@@ -5,6 +5,8 @@
 @inject NotificacionService Notificaciones
 @inject EventosPedidos Eventos
 @inject NavigationManager Nav
+@inject ProductoService Productos
+@inject IJSRuntime JS
 
 @if (Sesion.EstaAutenticado)
 {
@@ -24,6 +26,10 @@
                     <NavLink class="cafe-nav" href="admin/pedidos"><i class="bi bi-receipt"></i> Pedidos</NavLink>
                     <NavLink class="cafe-nav" href="admin/productos"><i class="bi bi-list-ul"></i> Menú y productos</NavLink>
                     <NavLink class="cafe-nav" href="admin/reportes"><i class="bi bi-bar-chart"></i> Reportes</NavLink>
+                    @if (Sesion.UsuarioActual!.Rol == RolUsuario.AdministradorSistema)
+                    {
+                        <NavLink class="cafe-nav" href="admin/bitacora"><i class="bi bi-shield-check"></i> Bitácora</NavLink>
+                    }
                 }
                 else
                 {
@@ -74,6 +80,13 @@
     }
 </main>
 
+<footer class="cafe-footer no-imprimir">
+    <div class="container small text-secondary d-flex flex-wrap justify-content-between gap-2 py-3">
+        <span>Cafetería ITM Campus 2 · Instituto Tecnológico de Morelia</span>
+        <a href="privacidad">Aviso de privacidad</a>
+    </div>
+</footer>
+
 <div id="blazor-error-ui">
     Ocurrió un error inesperado.
     <a href="" class="reload">Recargar</a>
@@ -83,7 +96,12 @@
 @code {
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
+    // RNF de seguridad: minutos sin actividad antes de cerrar la sesión.
+    private const int MinutosInactividad = 20;
+
     private bool cargado;
+    private bool carritoListo;
+    private bool scriptsIniciados;
     private int noLeidas;
     private Notificacion? aviso;
 
@@ -113,6 +131,42 @@
 
     private void AlCambiar() => InvokeAsync(StateHasChanged);
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Se ejecuta una sola vez, cuando ya se cargó el usuario de la sesión.
+        if (scriptsIniciados || !cargado || !Sesion.EstaAutenticado) return;
+        scriptsIniciados = true;
+        try
+        {
+            await JS.InvokeVoidAsync("cafeteria.vigilarInactividad", MinutosInactividad);
+
+            // RNF de fiabilidad: si se cayó la conexión o se recargó la página, recupera el carrito.
+            if (!Sesion.EsPersonal)
+            {
+                var guardado = await JS.InvokeAsync<string?>("cafeteria.leer", ClaveCarrito);
+                await Carrito.RestaurarAsync(guardado, Productos);
+                carritoListo = true;
+                Carrito.Cambio += GuardarCarrito;
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { } // durante el prerenderizado no hay JavaScript
+    }
+
+    private string ClaveCarrito => $"cafeitm.carrito.{Sesion.UsuarioActual?.Id}";
+
+    private void GuardarCarrito()
+    {
+        if (!carritoListo || !Sesion.EstaAutenticado) return;
+        var clave = ClaveCarrito;
+        var contenido = Carrito.Serializar();
+        _ = InvokeAsync(async () =>
+        {
+            try { await JS.InvokeVoidAsync("cafeteria.guardar", clave, contenido); }
+            catch (JSDisconnectedException) { }
+        });
+    }
+
     // RF-11: aviso en tiempo real cuando la cafetería cambia el estado del pedido.
     private void AlRecibirNotificacion(int usuarioId)
     {
@@ -123,6 +177,13 @@
             aviso = recientes.FirstOrDefault();
             await ActualizarContadorAsync();
             StateHasChanged();
+
+            // RF-11: además del aviso en pantalla, notificación del sistema en el celular o la computadora.
+            if (aviso is not null && Sesion.UsuarioActual?.RecibirNotificaciones == true)
+            {
+                try { await JS.InvokeVoidAsync("cafeteria.notificar", aviso.Titulo, aviso.Mensaje ?? string.Empty); }
+                catch (JSDisconnectedException) { }
+            }
         });
     }
 
@@ -139,7 +200,7 @@
 
     private void CerrarSesion()
     {
-        Carrito.Vaciar();
+        Carrito.Vaciar(); // también borra la copia guardada en el navegador
         Sesion.Limpiar();
         Nav.NavigateTo("/cuenta/salir", forceLoad: true);
     }
@@ -148,6 +209,7 @@
     {
         Sesion.Cambio -= AlCambiar;
         Carrito.Cambio -= AlCambiar;
+        Carrito.Cambio -= GuardarCarrito;
         Eventos.NotificacionNueva -= AlRecibirNotificacion;
         Eventos.AvisosLeidos -= AlLeerAvisos;
     }

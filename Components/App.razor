@@ -15,6 +15,25 @@
 
 <body>
     <Routes @rendermode="InteractiveServer" />
+
+    @* RNF de fiabilidad: aviso en español cuando se pierde la conexión; Blazor reintenta solo
+       y el carrito sigue guardado en el servidor y en el navegador. *@
+    <div id="components-reconnect-modal" class="cafe-reconexion" role="alert" aria-live="assertive">
+        <div class="cafe-reconexion-caja">
+            <div class="cafe-reconexion-show">
+                <div class="spinner-border spinner-border-sm" aria-hidden="true"></div>
+                Se perdió la conexión. Reconectando… tu carrito está a salvo.
+            </div>
+            <div class="cafe-reconexion-failed">
+                No pudimos reconectar.
+                <button type="button" class="btn btn-sm btn-light ms-2" onclick="Blazor.reconnect()">Reintentar</button>
+            </div>
+            <div class="cafe-reconexion-rejected">
+                La sesión anterior expiró.
+                <button type="button" class="btn btn-sm btn-light ms-2" onclick="location.reload()">Recargar la página</button>
+            </div>
+        </div>
+    </div>
     <script src="js/cafeteria.js"></script>
     <script src="_framework/blazor.web.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>

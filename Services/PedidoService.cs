@@ -14,8 +14,13 @@ public record ProductoSolicitado(int ProductoId, int Cantidad);
 public class PedidoService(
     IDbContextFactory<CafeteriaDbContext> fabrica,
     EventosPedidos eventos,
+    BitacoraService bitacora,
+    SesionService sesion,
     ILogger<PedidoService> log)
 {
+    private Task AuditarAsync(string tipo, string detalle) =>
+        bitacora.RegistrarAsync(tipo, sesion.UsuarioActual?.Id, sesion.UsuarioActual?.NumeroControl, detalle);
+
     /// <summary>
     /// RF-07: reserva los productos, genera el folio único y deja el pedido pendiente
     /// de pago en mostrador. Si algún producto ya no alcanza, no se guarda nada.
@@ -82,6 +87,7 @@ public class PedidoService(
         await transaccion.CommitAsync();
 
         log.LogInformation("Pedido {Folio} creado por el usuario {UsuarioId} por {Total}", pedido.Folio, usuarioId, pedido.Total);
+        await AuditarAsync(TipoEvento.PedidoCreado, $"{pedido.Folio} por {pedido.Total:0.00}");
         eventos.PublicarPedido(pedido.Id);
         return pedido;
     }
@@ -154,6 +160,7 @@ public class PedidoService(
 
         await transaccion.CommitAsync();
         log.LogInformation("Pedido {Folio} cancelado por el usuario {UsuarioId}", pedido.Folio, usuarioId);
+        await AuditarAsync(TipoEvento.PedidoCancelado, pedido.Folio);
         eventos.PublicarPedido(pedidoId);
     }
 
@@ -188,6 +195,7 @@ public class PedidoService(
             : await NotificarAsync(db, pedido.UsuarioId, pedido.Id, $"¡Tu pedido {pedido.Folio} está listo!", "Pasa al mostrador y muestra tu folio para recogerlo.");
 
         log.LogInformation("Pedido {Folio}: {Anterior} → {Siguiente}", pedido.Folio, actual, siguiente);
+        await AuditarAsync(TipoEvento.PedidoAvanzado, $"{pedido.Folio}: {Pedido.NombreEstado(actual)} → {Pedido.NombreEstado(siguiente)}");
         eventos.PublicarPedido(pedidoId);
         if (avisado) eventos.PublicarNotificacion(pedido.UsuarioId);
     }
@@ -228,6 +236,7 @@ public class PedidoService(
             throw new InvalidOperationException($"El pedido {folio} cambió mientras tanto. Intenta de nuevo.");
 
         log.LogInformation("Pedido {Folio} entregado en mostrador", folio);
+        await AuditarAsync(TipoEvento.PedidoEntregado, folio);
         eventos.PublicarPedido(pedido.Id);
         pedido.Estado = EstadoPedido.Entregado;
         pedido.EntregadoEn = ahora;

@@ -1,0 +1,99 @@
+@page "/admin/bitacora"
+@attribute [Authorize(Roles = "AdministradorSistema")]
+@inject BitacoraService Bitacora
+
+@* RNF de seguridad: registro de actividad para auditorías (administrador del sistema). *@
+
+<PageTitle>Bitácora · Cafetería ITM</PageTitle>
+
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+    <div>
+        <h1 class="h3 mb-1">Bitácora de actividad</h1>
+        <span class="text-secondary">Accesos y acciones importantes, del más reciente al más antiguo.</span>
+    </div>
+    <div class="d-flex gap-2 align-items-end">
+        <div>
+            <label class="form-label small fw-semibold mb-1" for="tipo">Tipo de evento</label>
+            <select id="tipo" class="form-select" value="@tipo" @onchange="CambiarTipoAsync">
+                <option value="">Todos</option>
+                @foreach (var t in Tipos)
+                {
+                    <option value="@t">@TipoEvento.Describir(t)</option>
+                }
+            </select>
+        </div>
+        <button type="button" class="btn btn-outline-secondary" @onclick="CargarAsync"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
+    </div>
+</div>
+
+<div class="cafe-card p-0 overflow-auto">
+    <table class="table table-sm align-middle mb-0">
+        <thead>
+            <tr>
+                <th>Fecha</th>
+                <th>Evento</th>
+                <th>Usuario</th>
+                <th>Detalle</th>
+                <th>IP</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (registros is null)
+            {
+                <tr><td colspan="5" class="text-secondary p-3">Cargando…</td></tr>
+            }
+            else if (registros.Count == 0)
+            {
+                <tr><td colspan="5" class="text-secondary p-3">Sin eventos registrados.</td></tr>
+            }
+            else
+            {
+                foreach (var r in registros)
+                {
+                    <tr>
+                        <td class="text-nowrap">@ZonaHoraria.Formatear(r.Fecha, "dd/MM/yyyy HH:mm:ss")</td>
+                        <td><span class="badge @Clase(r.Tipo)">@TipoEvento.Describir(r.Tipo)</span></td>
+                        <td>@(r.NumeroControl ?? "—")</td>
+                        <td class="small">@r.Detalle</td>
+                        <td class="small text-secondary">@r.Ip</td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private static readonly string[] Tipos =
+    {
+        TipoEvento.InicioSesion, TipoEvento.InicioFallido, TipoEvento.CuentaBloqueada, TipoEvento.CierreSesion,
+        TipoEvento.CierrePorInactividad, TipoEvento.Registro, TipoEvento.CambioPerfil, TipoEvento.CambioContrasena,
+        TipoEvento.PedidoCreado, TipoEvento.PedidoCancelado, TipoEvento.PedidoAvanzado, TipoEvento.PedidoEntregado,
+        TipoEvento.ProductoCreado, TipoEvento.ProductoEditado, TipoEvento.ProductoEliminado, TipoEvento.ReporteGenerado
+    };
+
+    private List<RegistroBitacora>? registros;
+    private string tipo = string.Empty;
+
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CambiarTipoAsync(ChangeEventArgs e)
+    {
+        tipo = e.Value?.ToString() ?? string.Empty;
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        registros = await Bitacora.ObtenerRecientesAsync(200, string.IsNullOrEmpty(tipo) ? null : tipo);
+    }
+
+    private static string Clase(string tipo) => tipo switch
+    {
+        TipoEvento.InicioFallido or TipoEvento.CuentaBloqueada => "text-bg-danger",
+        TipoEvento.InicioSesion or TipoEvento.Registro => "text-bg-success",
+        TipoEvento.CierreSesion or TipoEvento.CierrePorInactividad => "text-bg-secondary",
+        TipoEvento.ProductoCreado or TipoEvento.ProductoEditado or TipoEvento.ProductoEliminado => "text-bg-warning",
+        _ => "text-bg-light border"
+    };
+}

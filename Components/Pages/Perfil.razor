@@ -1,9 +1,11 @@
 @page "/perfil"
+@attribute [Authorize]
 @using System.ComponentModel.DataAnnotations
 @using CafeteriaWeb.Validation
 @inject UsuarioService Usuarios
 @inject AlmacenImagenes Imagenes
 @inject SesionService Sesion
+@inject BitacoraService Bitacora
 
 @* RF-03 Consultar perfil: editar nombre, foto y contraseña. *@
 
@@ -148,6 +150,7 @@ else
         {
             var actualizado = await Usuarios.ActualizarPerfilAsync(Sesion.UsuarioActual!.Id, datos.Nombre, datos.FotoUrl, datos.RecibirNotificaciones);
             Sesion.Actualizar(actualizado);
+            await Bitacora.RegistrarAsync(TipoEvento.CambioPerfil, actualizado.Id, actualizado.NumeroControl);
             Avisar("Tu perfil se actualizó.");
         }
         catch (InvalidOperationException ex)
@@ -167,6 +170,7 @@ else
         {
             await Usuarios.CambiarContrasenaAsync(Sesion.UsuarioActual!.Id, cambio.Actual, cambio.Nueva);
             cambio = new CambioContrasena();
+            await Bitacora.RegistrarAsync(TipoEvento.CambioContrasena, Sesion.UsuarioActual!.Id, Sesion.UsuarioActual.NumeroControl);
             Avisar("Tu contraseña se cambió correctamente.");
         }
         catch (InvalidOperationException ex)

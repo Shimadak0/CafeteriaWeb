@@ -1,7 +1,10 @@
 @page "/admin/reportes"
+@attribute [Authorize(Roles = "PersonalCafeteria,AdministradorSistema")]
 @inject ReporteService ServicioReportes
 @inject SesionService Sesion
 @inject IJSRuntime JS
+@inject BitacoraService Bitacora
+@inject ReportesGuardadosService Guardados
 
 @* RF-15 Generar reporte de ventas por periodo *@
 
@@ -59,6 +62,16 @@ else
             <div class="col-6 col-lg-3"><div class="cafe-card p-3"><div class="small text-secondary">Pedidos cancelados</div><div class="cafe-kpi">@reporte.PedidosCancelados</div></div></div>
         </div>
 
+        <div class="cafe-card p-3 mb-3">
+            <h2 class="h6 mb-2">Estadísticas de acceso del periodo</h2>
+            <div class="row g-3 small">
+                <div class="col-6 col-md-3"><div class="text-secondary">Inicios de sesión</div><div class="fs-5 fw-bold">@accesos.InicioSesion</div></div>
+                <div class="col-6 col-md-3"><div class="text-secondary">Usuarios distintos</div><div class="fs-5 fw-bold">@accesos.UsuariosDistintos</div></div>
+                <div class="col-6 col-md-3"><div class="text-secondary">Intentos fallidos</div><div class="fs-5 fw-bold">@accesos.IntentosFallidos</div></div>
+                <div class="col-6 col-md-3"><div class="text-secondary">Cuentas nuevas</div><div class="fs-5 fw-bold">@accesos.Registros</div></div>
+            </div>
+        </div>
+
         <div class="row g-3">
             <div class="col-lg-7">
                 <section class="cafe-card p-3 h-100">
@@ -110,6 +123,32 @@ else
             </div>
         </div>
     }
+
+    <section class="cafe-card p-3 mt-3">
+        <h2 class="h6">Reportes automáticos</h2>
+        <p class="small text-secondary">Cada lunes se genera el reporte de la semana anterior y cada día 1 el del mes anterior, con ventas y estadísticas de acceso.</p>
+        @if (automaticos.Count == 0)
+        {
+            <p class="small text-secondary mb-0">Todavía no hay reportes automáticos; el primero aparece unos minutos después de arrancar el sistema.</p>
+        }
+        else
+        {
+            <ul class="list-group list-group-flush">
+                @foreach (var r in automaticos)
+                {
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <span>
+                            <span class="badge @(r.Periodo == ReportesGuardadosService.Semanal ? "text-bg-light border" : "text-bg-primary")">@r.Periodo</span>
+                            @r.Desde.ToString("dd/MM/yyyy", Mx) al @r.Hasta.ToString("dd/MM/yyyy", Mx)
+                        </span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => DescargarGuardadoAsync(r)">
+                            <i class="bi bi-file-earmark-pdf"></i> PDF
+                        </button>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
 }
 
 @code {
@@ -121,10 +160,14 @@ else
     private ReporteVentas? reporte;
     private bool generando;
     private string? error;
+    private EstadisticasAcceso accesos = EstadisticasAcceso.Vacias;
+    private List<ReporteGuardado> automaticos = new();
 
     protected override async Task OnInitializedAsync()
     {
-        if (Sesion.EsPersonal) await ElegirAsync("semana");
+        if (!Sesion.EsPersonal) return;
+        await ElegirAsync("semana");
+        automaticos = await Guardados.ObtenerAsync();
     }
 
     private async Task ElegirAsync(string opcion)
@@ -153,6 +196,7 @@ else
         try
         {
             reporte = await ServicioReportes.GenerarAsync(desde, hasta);
+            accesos = await Bitacora.EstadisticasAsync(reporte.Desde, reporte.Hasta);
         }
         catch (InvalidOperationException ex)
         {
@@ -167,8 +211,16 @@ else
     private async Task DescargarPdfAsync()
     {
         if (reporte is null) return;
-        var pdf = ReportePdf.Generar(reporte);
+        var pdf = ReportePdf.Generar(reporte, accesos);
         var nombre = $"reporte-ventas-{reporte.Desde:yyyyMMdd}-{reporte.Hasta:yyyyMMdd}.pdf";
+        await JS.InvokeVoidAsync("cafeteria.descargarArchivo", nombre, Convert.ToBase64String(pdf), "application/pdf");
+    }
+
+    private async Task DescargarGuardadoAsync(ReporteGuardado r)
+    {
+        var pdf = await Guardados.ObtenerPdfAsync(r.Id);
+        if (pdf is null) return;
+        var nombre = $"reporte-{r.Periodo.ToLowerInvariant()}-{r.Desde:yyyyMMdd}-{r.Hasta:yyyyMMdd}.pdf";
         await JS.InvokeVoidAsync("cafeteria.descargarArchivo", nombre, Convert.ToBase64String(pdf), "application/pdf");
     }
 }

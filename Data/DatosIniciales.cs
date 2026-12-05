@@ -26,6 +26,29 @@ public static class DatosIniciales
                     "(o en Visual Studio, Consola del Administrador de paquetes: Add-Migration Inicial).");
 
             await db.Database.MigrateAsync();
+
+            // Tablas de auditoría y de reportes automáticos (RNF de seguridad y de mantenibilidad).
+            // Se crean con SQL para no depender de una nueva migración; "IF NOT EXISTS" las deja intactas si ya existen.
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE IF NOT EXISTS "Bitacora" (
+                    "Id" bigserial PRIMARY KEY,
+                    "Fecha" timestamptz NOT NULL DEFAULT now(),
+                    "Tipo" varchar(40) NOT NULL,
+                    "UsuarioId" integer NULL,
+                    "NumeroControl" varchar(20) NULL,
+                    "Detalle" varchar(500) NULL,
+                    "Ip" varchar(64) NULL);
+                CREATE INDEX IF NOT EXISTS "IX_Bitacora_Fecha" ON "Bitacora" ("Fecha");
+                CREATE INDEX IF NOT EXISTS "IX_Bitacora_Tipo_Fecha" ON "Bitacora" ("Tipo", "Fecha");
+                CREATE TABLE IF NOT EXISTS "ReportesGenerados" (
+                    "Id" serial PRIMARY KEY,
+                    "Periodo" varchar(10) NOT NULL,
+                    "Desde" date NOT NULL,
+                    "Hasta" date NOT NULL,
+                    "GeneradoEn" timestamptz NOT NULL DEFAULT now(),
+                    "Pdf" bytea NOT NULL,
+                    UNIQUE ("Periodo", "Desde"));
+                """);
         }
 
         if (!cargarDatosDePrueba) return;
@@ -54,6 +77,8 @@ public static class DatosIniciales
                 await usuarios.CrearAsync(new Usuario { NumeroControl = "24120001", Nombre = "Alumno Demo", Rol = RolUsuario.Alumno }, ContrasenaDemo);
                 await usuarios.CrearAsync(new Usuario { NumeroControl = "CAF001", Nombre = "Personal Demo", Rol = RolUsuario.PersonalCafeteria }, ContrasenaDemo);
             }
+            if (!await db.Usuarios.AnyAsync(u => u.NumeroControl == "ADMIN01"))
+                await usuarios.CrearAsync(new Usuario { NumeroControl = "ADMIN01", Nombre = "Administrador del sistema", Rol = RolUsuario.AdministradorSistema }, ContrasenaDemo);
         }
 
         await using (var db = await fabrica.CreateDbContextAsync())

@@ -1,9 +1,11 @@
 @page "/mis-pedidos"
+@attribute [Authorize]
 @implements IDisposable
 @inject PedidoService Pedidos
 @inject NotificacionService Notificaciones
 @inject SesionService Sesion
 @inject EventosPedidos Eventos
+@inject IJSRuntime JS
 
 @* RF-10 Revisar historial · RF-11 Recibir notificaciones *@
 
@@ -16,6 +18,22 @@
 else
 {
     <h1 class="h3 mb-3">Mis pedidos</h1>
+
+    @if (permiso == "default" && Sesion.UsuarioActual!.RecibirNotificaciones)
+    {
+        <div class="cafe-card p-3 mb-3 d-flex flex-wrap align-items-center gap-3">
+            <i class="bi bi-phone-vibrate fs-3 text-primary"></i>
+            <div class="flex-grow-1">
+                <strong>Recibe avisos en este dispositivo</strong>
+                <div class="small text-secondary">Te avisamos cuando tu pedido entre a preparación y cuando esté listo, aunque estés en otra pestaña.</div>
+            </div>
+            <button type="button" class="btn btn-cafe" @onclick="ActivarAvisosAsync">Activar avisos</button>
+        </div>
+    }
+    else if (permiso == "denied")
+    {
+        <p class="small text-secondary"><i class="bi bi-bell-slash"></i> Bloqueaste los avisos del navegador; seguirás viéndolos dentro de la página.</p>
+    }
 
     @foreach (var n in avisosNuevos)
     {
@@ -82,6 +100,7 @@ else
     private List<Notificacion> avisosNuevos = new();
     private bool verActivos = true;
     private bool cargando = true;
+    private string? permiso;
 
     private IEnumerable<Pedido> Visibles => pedidos.Where(p => p.EstaActivo == verActivos);
 
@@ -106,11 +125,30 @@ else
     // Se hace después de renderizar para que el prerenderizado no los marque antes de tiempo.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (permiso is null)
+        {
+            try
+            {
+                permiso = await JS.InvokeAsync<string>("cafeteria.permisoNotificaciones");
+                StateHasChanged();
+            }
+            catch (JSDisconnectedException) { }
+            catch (InvalidOperationException) { }
+        }
+
         if (!Sesion.EstaAutenticado || !avisos.Any(a => !a.Leida)) return;
         var usuarioId = Sesion.UsuarioActual!.Id;
         await Notificaciones.MarcarTodasLeidasAsync(usuarioId);
         foreach (var aviso in avisos) aviso.Leida = true;
         Eventos.PublicarAvisosLeidos(usuarioId);
+    }
+
+    // RF-11: pide permiso al navegador para mostrar notificaciones del sistema.
+    private async Task ActivarAvisosAsync()
+    {
+        permiso = await JS.InvokeAsync<string>("cafeteria.pedirPermisoNotificaciones");
+        if (permiso == "granted")
+            await JS.InvokeVoidAsync("cafeteria.notificar", "Avisos activados", "Te avisaremos aquí cuando cambie tu pedido.");
     }
 
     private void AlActualizar(int pedidoId)

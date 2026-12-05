@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CafeteriaWeb.Models;
 
 namespace CafeteriaWeb.Services;
@@ -11,6 +12,12 @@ public class ElementoCarrito
     public int Maximo { get; set; }
     public int Cantidad { get; set; }
     public decimal Subtotal => Precio * Cantidad;
+}
+
+/// <summary>Copia del carrito que se guarda en el navegador (solo ids y cantidades).</summary>
+public record CarritoGuardado(List<CarritoGuardado.Linea> Lineas, string? Notas, DateTime GuardadoEn)
+{
+    public record Linea(int ProductoId, int Cantidad);
 }
 
 /// <summary>
@@ -86,5 +93,47 @@ public class CarritoService
         elementos.Clear();
         Notas = null;
         Cambio?.Invoke();
+    }
+
+    /// <summary>Cuánto tiempo se conserva en el navegador un carrito sin confirmar.</summary>
+    public static readonly TimeSpan VigenciaGuardado = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// RNF de fiabilidad: JSON con el contenido del carrito para guardarlo en el navegador,
+    /// o null si está vacío. Precios y nombres no se guardan: se vuelven a leer de la base de datos.
+    /// </summary>
+    public string? Serializar() => EstaVacio && string.IsNullOrWhiteSpace(Notas)
+        ? null
+        : JsonSerializer.Serialize(new CarritoGuardado(
+            elementos.Select(e => new CarritoGuardado.Linea(e.ProductoId, e.Cantidad)).ToList(), Notas, DateTime.UtcNow));
+
+    /// <summary>Restaura un carrito guardado, validando cada producto contra el menú actual.</summary>
+    public async Task<bool> RestaurarAsync(string? json, ProductoService productos)
+    {
+        if (!EstaVacio || string.IsNullOrWhiteSpace(json)) return false;
+
+        CarritoGuardado? guardado;
+        try { guardado = JsonSerializer.Deserialize<CarritoGuardado>(json); }
+        catch (JsonException) { return false; }
+        if (guardado is null || DateTime.UtcNow - guardado.GuardadoEn > VigenciaGuardado) return false;
+
+        foreach (var linea in guardado.Lineas.Take(30))
+        {
+            var producto = await productos.ObtenerPorIdAsync(linea.ProductoId);
+            if (producto is null || !producto.Visible || producto.Agotado) continue;
+            var maximo = Math.Min(producto.CantidadDisponible, MaximoPorProducto);
+            elementos.Add(new ElementoCarrito
+            {
+                ProductoId = producto.Id,
+                Nombre = producto.Nombre,
+                Precio = producto.Precio,
+                ImagenUrl = producto.ImagenUrl,
+                Maximo = maximo,
+                Cantidad = Math.Clamp(linea.Cantidad, 1, Math.Max(1, maximo))
+            });
+        }
+        Notas = guardado.Notas;
+        Cambio?.Invoke();
+        return elementos.Count > 0;
     }
 }

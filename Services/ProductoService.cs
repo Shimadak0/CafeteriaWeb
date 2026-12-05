@@ -8,8 +8,11 @@ namespace CafeteriaWeb.Services;
 /// Gestión del menú por parte del personal de la cafetería:
 /// RF-12 Crear menú, RF-13 Modificar menú, RF-14 Eliminar producto.
 /// </summary>
-public class ProductoService(IDbContextFactory<CafeteriaDbContext> fabrica)
+public class ProductoService(IDbContextFactory<CafeteriaDbContext> fabrica, BitacoraService bitacora, SesionService sesion)
 {
+    private Task AuditarAsync(string tipo, string detalle) =>
+        bitacora.RegistrarAsync(tipo, sesion.UsuarioActual?.Id, sesion.UsuarioActual?.NumeroControl, detalle);
+
     /// <param name="incluirOcultos">El panel de la cafetería ve también los productos ocultos.</param>
     public async Task<List<Producto>> ObtenerTodosAsync(bool incluirOcultos = true)
     {
@@ -43,6 +46,7 @@ public class ProductoService(IDbContextFactory<CafeteriaDbContext> fabrica)
 
         db.Productos.Add(producto);
         await db.SaveChangesAsync();
+        await AuditarAsync(TipoEvento.ProductoCreado, $"{producto.Nombre} · ${producto.Precio:0.00} · {producto.CantidadDisponible} pzas");
         return producto;
     }
 
@@ -66,6 +70,7 @@ public class ProductoService(IDbContextFactory<CafeteriaDbContext> fabrica)
         producto.ActualizadoEn = DateTime.UtcNow;
 
         await db.SaveChangesAsync();
+        await AuditarAsync(TipoEvento.ProductoEditado, $"{producto.Nombre} · ${producto.Precio:0.00} · {producto.CantidadDisponible} pzas");
         return producto;
     }
 
@@ -83,6 +88,7 @@ public class ProductoService(IDbContextFactory<CafeteriaDbContext> fabrica)
         producto.Visible = false;
         producto.ActualizadoEn = DateTime.UtcNow;
         await db.SaveChangesAsync();
+        await AuditarAsync(TipoEvento.ProductoEliminado, producto.Nombre);
     }
 
     private static async Task ValidarNombreUnicoAsync(CafeteriaDbContext db, string nombre, int? idActual)

@@ -11,7 +11,9 @@ public static class ReportePdf
     private static readonly CultureInfo Mx = new("es-MX");
     private const string Azul = "#1B396A";
 
-    public static byte[] Generar(ReporteVentas r)
+    /// <param name="accesos">Estadísticas de acceso del mismo periodo (se omiten si es null).</param>
+    /// <param name="titulo">Por ejemplo "Reporte semanal automático".</param>
+    public static byte[] Generar(ReporteVentas r, EstadisticasAcceso? accesos = null, string titulo = "Reporte de ventas")
     {
         return Document.Create(documento =>
         {
@@ -23,7 +25,7 @@ public static class ReportePdf
 
                 pagina.Header().Column(col =>
                 {
-                    col.Item().Text("Cafetería ITM · Reporte de ventas").FontSize(18).Bold().FontColor(Azul);
+                    col.Item().Text($"Cafetería ITM · {titulo}").FontSize(18).Bold().FontColor(Azul);
                     col.Item().Text($"Periodo: {r.Desde.ToString("dd/MM/yyyy", Mx)} al {r.Hasta.ToString("dd/MM/yyyy", Mx)}")
                         .FontColor(Colors.Grey.Darken1);
                 });
@@ -91,6 +93,19 @@ public static class ReportePdf
                                 Celda(tabla.Cell().AlignRight(), p.Unidades.ToString(Mx));
                                 Celda(tabla.Cell().AlignRight(), p.Importe.ToString("C", Mx));
                             }
+                        });
+                    }
+
+                    if (accesos is not null)
+                    {
+                        col.Item().Text("Estadísticas de acceso").FontSize(13).Bold().FontColor(Azul);
+                        col.Item().Row(fila =>
+                        {
+                            fila.Spacing(8);
+                            Indicador(fila, "Inicios de sesión", accesos.InicioSesion.ToString(Mx));
+                            Indicador(fila, "Usuarios distintos", accesos.UsuariosDistintos.ToString(Mx));
+                            Indicador(fila, "Intentos fallidos", accesos.IntentosFallidos.ToString(Mx));
+                            Indicador(fila, "Cuentas nuevas", accesos.Registros.ToString(Mx));
                         });
                     }
                 });

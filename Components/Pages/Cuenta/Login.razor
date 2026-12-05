@@ -6,7 +6,9 @@
 @inject SesionService Sesion
 @inject NavigationManager Nav
 @inject IWebHostEnvironment Entorno
-@inject ILogger<Login> Log
+@inject IConfiguration Config
+@inject ProteccionAcceso Proteccion
+@inject BitacoraService Bitacora
 
 @* RF-01 Inicio de sesión con número de control y contraseña. *@
 
@@ -22,6 +24,10 @@
     <div class="cafe-card cafe-acceso-form p-4">
         <h2 class="h4 mb-3">Iniciar sesión</h2>
 
+        @if (porInactividad)
+        {
+            <div class="alert alert-info">Tu sesión se cerró tras 20 minutos sin actividad. Vuelve a iniciar sesión.</div>
+        }
         @if (expirado)
         {
             <div class="alert alert-warning">El enlace de acceso expiró. Vuelve a iniciar sesión.</div>
@@ -60,11 +66,11 @@
             ¿Aún no tienes cuenta? <a href="registro" class="fw-semibold">Regístrate</a>
         </p>
 
-        @if (Entorno.IsDevelopment())
+        @if (Entorno.IsDevelopment() || Config.GetValue<bool>("Cafeteria:DatosDePrueba"))
         {
             <div class="alert alert-light border small mt-3 mb-0">
-                <strong>Usuarios de prueba (solo en desarrollo):</strong><br />
-                Alumno: 24120001 · Personal de cafetería: CAF001<br />
+                <strong>Usuarios de prueba:</strong><br />
+                Alumno: 24120001 · Personal de cafetería: CAF001 · Administrador: ADMIN01<br />
                 Contraseña de ambos: <code>@DatosIniciales.ContrasenaDemo</code>
             </div>
         }
@@ -77,16 +83,19 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "expirado")] private int? Expirado { get; set; }
+    [SupplyParameterFromQuery(Name = "inactividad")] private int? Inactividad { get; set; }
 
     private readonly DatosAcceso datos = new();
     private bool mostrar;
     private bool enviando;
     private bool expirado;
+    private bool porInactividad;
     private string? error;
 
     protected override void OnInitialized()
     {
         expirado = Expirado == 1;
+        porInactividad = Inactividad == 1;
         if (Sesion.EstaAutenticado)
             Nav.NavigateTo(Sesion.EsPersonal ? "admin/pedidos" : "menu", replace: true);
     }
@@ -95,15 +104,37 @@
     {
         enviando = true;
         error = null;
-        var usuario = await Usuarios.VerificarCredencialesAsync(datos.NumeroControl, datos.Contrasena);
-        if (usuario is null)
+        var numero = datos.NumeroControl.Trim();
+
+        // RNF de seguridad: bloqueo temporal tras varios intentos fallidos.
+        var minutos = Proteccion.MinutosBloqueado(numero);
+        if (minutos is not null)
         {
-            Log.LogWarning("Intento de inicio de sesión fallido para {NumeroControl}", datos.NumeroControl);
-            error = "Número de control o contraseña incorrectos.";
+            error = $"Demasiados intentos fallidos. Espera {minutos} min e inténtalo de nuevo.";
             enviando = false;
             return;
         }
 
+        var usuario = await Usuarios.VerificarCredencialesAsync(numero, datos.Contrasena);
+        if (usuario is null)
+        {
+            var bloqueada = Proteccion.RegistrarFallo(numero);
+            await Bitacora.RegistrarAsync(TipoEvento.InicioFallido, numeroControl: numero);
+            if (bloqueada)
+            {
+                await Bitacora.RegistrarAsync(TipoEvento.CuentaBloqueada, numeroControl: numero,
+                    detalle: $"{ProteccionAcceso.IntentosPermitidos} intentos fallidos");
+                error = $"Demasiados intentos fallidos. Por seguridad, espera {ProteccionAcceso.Bloqueo.TotalMinutes:0} min.";
+            }
+            else
+            {
+                error = "Número de control o contraseña incorrectos.";
+            }
+            enviando = false;
+            return;
+        }
+
+        Proteccion.RegistrarExito(numero);
         var token = Tokens.Crear(usuario.Id);
         Nav.NavigateTo($"/cuenta/entrar?token={token}", forceLoad: true);
     }

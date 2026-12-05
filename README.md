@@ -33,10 +33,34 @@ En modo desarrollo se cargan datos de prueba:
 | RF-07 Realizar pedido (folio y comanda) | `/pedido/{id}`, `/admin/comanda/{id}` | `PedidoService.CrearAsync` |
 | RF-09 Cancelar pedido | `/pedido/{id}` | `PedidoService.CancelarAsync` |
 | RF-10 Historial | `/mis-pedidos` | `PedidoService.ObtenerDeUsuarioAsync` |
-| RF-11 Notificaciones | aviso en pantalla y `/mis-pedidos` | `EventosPedidos`, `NotificacionService` |
+| RF-11 Notificaciones | aviso en pantalla, notificación del sistema en el celular y `/mis-pedidos` | `EventosPedidos`, `NotificacionService`, `cafeteria.js` |
 | RF-12, RF-13, RF-14 Gestión del menú | `/admin/productos` | `ProductoService` |
 | RF-15 Reporte de ventas (y PDF) | `/admin/reportes` | `ReporteService`, `ReportePdf` |
 | RF-16 Pedidos pendientes | `/admin/pedidos` | `PedidoService.ObtenerActivosAsync`, `EntregarPorFolioAsync` |
+
+## Requisitos no funcionales y cómo se cumplen
+
+| RNF (ERS 3.3) | Cómo se cumple | Dónde |
+| --- | --- | --- |
+| Rendimiento: carga ≤ 3 s, 100 usuarios, transacciones < 1.5 s | Consultas sin seguimiento (`AsNoTracking`), índices en folio, estado y fechas; reserva de existencias en una sola sentencia. Se mide con la prueba de carga. | `pruebas/carga-k6.js` |
+| Seguridad: cifrado de credenciales | Hash PBKDF2 con sal (`PasswordHasher`). | `UsuarioService` |
+| Seguridad: control de acceso por roles | `[Authorize(Roles = ...)]` en cada página del panel y `AuthorizeRouteView`; la bitácora solo para el administrador del sistema. | `Components/Pages/Admin`, `Routes.razor` |
+| Seguridad: sesión de 20 min sin actividad | Cookie con expiración deslizante de 20 min; el navegador cierra la sesión tras 20 min sin mover el mouse ni teclear y renueva la cookie mientras hay actividad. | `Program.cs`, `wwwroot/js/cafeteria.js` |
+| Seguridad: integridad / inyección SQL | Entity Framework con consultas parametrizadas; validación de formularios con DataAnnotations; existencias con actualización atómica. | `Services`, `Validation` |
+| Seguridad: fuerza bruta | 5 intentos fallidos en 15 min bloquean ese número de control 5 min. | `ProteccionAcceso` |
+| Seguridad: registros de actividad | Tabla `Bitacora` con inicios de sesión, fallos, bloqueos, pedidos y cambios al menú; pantalla `/admin/bitacora`. | `BitacoraService` |
+| Seguridad: HTTPS y cabeceras | HTTPS en Railway, HSTS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`. | `Program.cs` |
+| Fiabilidad: cortes de red < 2 min | El servidor conserva la sesión de Blazor 3 min, el carrito también se guarda en el navegador y se recupera al recargar; aviso de reconexión en español. | `CarritoService`, `MainLayout`, `App.razor` |
+| Fiabilidad: tasa de errores | Errores de negocio con mensajes claros, transacciones en pedidos; la prueba de carga exige < 0.2 % de fallos. | `PedidoService`, `pruebas/carga-k6.js` |
+| Disponibilidad 99 % | Despliegue en Railway con Docker; ruta `/salud` para que el hosting verifique app y base de datos. | `Dockerfile`, `Program.cs` |
+| Mantenibilidad: código modular | Capas separadas: `Models`, `Data`, `Services`, `Components`. | Todo el proyecto |
+| Mantenibilidad: reportes automáticos | Cada semana y cada mes se genera solo un PDF con ventas y estadísticas de acceso. | `ReportesAutomaticos.cs`, `/admin/reportes` |
+| Portabilidad | Web responsiva (Bootstrap), .NET 8 y PostgreSQL multiplataforma, imagen Docker. | `Dockerfile` |
+| Privacidad y español | Aviso de privacidad obligatorio al registrarse; toda la interfaz en español. | `/privacidad` |
+
+> Nota para el ERS: en 3.1.3 dice **SQL Server**, pero el sistema usa **PostgreSQL** (Supabase). Conviene actualizar esa sección.
+
+Usuario de prueba adicional: `ADMIN01` / `Cafe#2026` (administrador del sistema, ve la bitácora).
 
 ## Decisiones técnicas
 

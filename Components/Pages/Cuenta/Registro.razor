@@ -4,7 +4,7 @@
 @inject UsuarioService Usuarios
 @inject TokensInicioSesion Tokens
 @inject NavigationManager Nav
-@inject ILogger<Registro> Log
+@inject BitacoraService Bitacora
 
 @* RF-02 Registro de usuario: número de control único y contraseña segura. *@
 
@@ -74,7 +74,7 @@
             <div class="form-check mb-3">
                 <InputCheckbox id="aviso" class="form-check-input" @bind-Value="datos.AceptaAviso" />
                 <label class="form-check-label small" for="aviso">
-                    Acepto el aviso de privacidad: mis datos se usan solo para fines operativos de la cafetería.
+                    Acepto el <a href="privacidad" target="_blank">aviso de privacidad</a>: mis datos se usan solo para fines operativos de la cafetería.
                 </label>
                 <ValidationMessage For="() => datos.AceptaAviso" />
             </div>
@@ -108,7 +108,7 @@
                 Rol = datos.Rol
             }, datos.Contrasena);
 
-            Log.LogInformation("Usuario registrado: {NumeroControl} ({Rol})", usuario.NumeroControl, usuario.Rol);
+            await Bitacora.RegistrarAsync(TipoEvento.Registro, usuario.Id, usuario.NumeroControl, $"Rol: {usuario.Rol}");
             Nav.NavigateTo($"/cuenta/entrar?token={Tokens.Crear(usuario.Id)}", forceLoad: true);
         }
         catch (InvalidOperationException ex)
