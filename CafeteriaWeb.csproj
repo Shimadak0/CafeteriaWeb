@@ -5,6 +5,8 @@
     <UserSecretsId>cafeteria-itm-2026</UserSecretsId>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Las pruebas viven en su propio proyecto dentro de esta carpeta. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);CafeteriaWeb.Tests\**;pruebas\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
