@@ -1,6 +1,6 @@
 @page "/admin/bitacora"
 @attribute [Authorize(Roles = "AdministradorSistema")]
-@inject BitacoraService Bitacora
+@inject BitacoraService ServicioBitacora
 
 @* RNF de seguridad: registro de actividad para auditorías (administrador del sistema). *@
 
@@ -85,7 +85,7 @@
 
     private async Task CargarAsync()
     {
-        registros = await Bitacora.ObtenerRecientesAsync(200, string.IsNullOrEmpty(tipo) ? null : tipo);
+        registros = await ServicioBitacora.ObtenerRecientesAsync(200, string.IsNullOrEmpty(tipo) ? null : tipo);
     }
 
     private static string Clase(string tipo) => tipo switch
