@@ -69,3 +69,9 @@ window.cafeteria = {
         } catch { /* algunos navegadores móviles solo permiten avisos desde un service worker */ }
     }
 };
+
+// Botones del aviso de reconexión (sin JavaScript en línea, para respetar la CSP).
+document.addEventListener("click", function (e) {
+    if (e.target.closest("#cafe-reintentar") && window.Blazor) window.Blazor.reconnect();
+    if (e.target.closest("#cafe-recargar")) window.location.reload();
+});

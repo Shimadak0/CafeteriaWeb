@@ -49,7 +49,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         opciones.Cookie.Name = "CafeITM.Sesion";
         opciones.Cookie.HttpOnly = true;
         opciones.Cookie.SameSite = SameSiteMode.Lax;
-        opciones.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        // En producción la cookie solo viaja por HTTPS (hallazgo de Mozilla Observatory).
+        opciones.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
         opciones.LoginPath = "/login";
         opciones.LogoutPath = "/cuenta/salir";
         opciones.AccessDeniedPath = "/login";
@@ -57,6 +60,16 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         opciones.SlidingExpiration = true;
     });
 builder.Services.AddAuthorization();
+
+// La cookie antifalsificación de los formularios también exige HTTPS en producción.
+builder.Services.AddAntiforgery(opciones =>
+{
+    if (!builder.Environment.IsDevelopment())
+        opciones.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+});
+
+// HSTS de un año: el navegador recuerda que este sitio solo se abre con HTTPS.
+builder.Services.AddHsts(opciones => opciones.MaxAge = TimeSpan.FromDays(365));
 builder.Services.AddCascadingAuthenticationState();
 
 builder.Services.AddSingleton<TokensInicioSesion>();
@@ -100,6 +113,17 @@ app.Use(async (contexto, siguiente) =>
     cabeceras["X-Frame-Options"] = "DENY";
     cabeceras["Referrer-Policy"] = "strict-origin-when-cross-origin";
     cabeceras["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    // Política de seguridad de contenido (CSP): solo se ejecutan scripts propios y de cdn.jsdelivr.net
+    // (Bootstrap), lo que bloquea scripts inyectados (XSS). Blazor Server usa WebSocket al mismo sitio.
+    cabeceras["Content-Security-Policy"] =
+        "default-src 'self'; " +
+        "script-src 'self' https://cdn.jsdelivr.net; " +
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
+        "font-src 'self' https://cdn.jsdelivr.net; " +
+        "img-src 'self' data: blob: https:; " +
+        "connect-src 'self' wss: ws:; " +
+        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+    cabeceras["Cross-Origin-Opener-Policy"] = "same-origin";
     await siguiente();
 });
 
